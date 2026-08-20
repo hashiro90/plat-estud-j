@@ -1,0 +1,36 @@
+{
+  "name": "atlas-estudos",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "db:start": "supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,supavisor",
+    "db:reset": "supabase db reset --local --no-seed",
+    "db:test": "supabase test db --local supabase/tests/atlas_rls_test.sql",
+    "db:stop": "supabase stop",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@supabase/ssr": "0.12.4",
+    "@supabase/supabase-js": "2.112.3",
+    "lucide-react": "1.33.0",
+    "next": "16.3.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.3.1",
+    "supabase": "2.115.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}
