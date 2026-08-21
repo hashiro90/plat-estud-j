@@ -37,11 +37,22 @@ npm run db:reset
 npm run db:test
 ```
 
-O teste pgTAP cobre RLS, isolamento entre usuários, bloqueio de `anon`, proteção contra transferência de propriedade e as RPCs transacionais de sessões e revisões.
+O teste pgTAP cobre 66 cenários de RLS, isolamento entre usuários, ciclo de vida dos planos e conteúdos, planejamento semanal ponderado ou em ciclo, geração apenas em dias disponíveis, rotação de tópicos, sincronização agenda–revisões, prevenção de sessões duplicadas e RPCs transacionais.
 
 ## Criar o primeiro acesso
 
-No Supabase Dashboard, abra **Authentication → Users → Invite user** e envie o convite ao e-mail autorizado. Não use cadastro público. Enquanto não houver um plano para a conta, o primeiro acesso cria um espaço inicial privado e editável.
+No Supabase Dashboard, abra **Authentication → Users → Invite user** e envie o convite ao e-mail autorizado. Não use cadastro público. No primeiro acesso, a tela **Meu plano** abre um onboarding vazio: o usuário informa o próprio objetivo e nenhum conteúdo demonstrativo é criado.
+
+## Fluxos implementados
+
+- criação, troca, edição, arquivamento e restauração de planos de estudos;
+- matérias e tópicos com pesos, cores, status, ordenação, arquivamento reversível e histórico preservado;
+- disponibilidade semanal, ciclo de revisão e geração determinística em modo ponderado ou ciclo sequencial;
+- blocos manuais editáveis, protegidos do replanejamento ou descartados explicitamente;
+- cronômetro recuperável e descartável, além de registro manual com páginas, questões e observações;
+- revisão com classificação de lembrança, duração, reagendamento e descarte;
+- histórico editável, estatísticas por períodos reais e exportação autenticada JSON/CSV;
+- configurações de nome, fuso e início da semana.
 
 ## Deploy na Vercel
 

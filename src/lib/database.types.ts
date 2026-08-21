@@ -166,6 +166,7 @@ export type Database = {
           input_snapshot: Json
           output_snapshot: Json
           plan_id: number
+          updated_at: string
           user_id: string
           week_start: string
         }
@@ -176,6 +177,7 @@ export type Database = {
           input_snapshot?: Json
           output_snapshot?: Json
           plan_id: number
+          updated_at?: string
           user_id: string
           week_start: string
         }
@@ -186,6 +188,7 @@ export type Database = {
           input_snapshot?: Json
           output_snapshot?: Json
           plan_id?: number
+          updated_at?: string
           user_id?: string
           week_start?: string
         }
@@ -365,9 +368,11 @@ export type Database = {
           created_at: string
           exam_date: string | null
           id: number
+          minimum_block_minutes: number
           name: string
           objective_type: string
           planning_mode: string
+          review_capacity_percent: number
           status: string
           updated_at: string
           user_id: string
@@ -377,9 +382,11 @@ export type Database = {
           created_at?: string
           exam_date?: string | null
           id?: never
+          minimum_block_minutes?: number
           name: string
           objective_type?: string
           planning_mode?: string
+          review_capacity_percent?: number
           status?: string
           updated_at?: string
           user_id: string
@@ -389,9 +396,11 @@ export type Database = {
           created_at?: string
           exam_date?: string | null
           id?: never
+          minimum_block_minutes?: number
           name?: string
           objective_type?: string
           planning_mode?: string
+          review_capacity_percent?: number
           status?: string
           updated_at?: string
           user_id?: string
@@ -544,6 +553,7 @@ export type Database = {
           plan_id: number
           planned_seconds: number
           planning_version_id: number | null
+          review_occurrence_id: number | null
           scheduled_for: string
           status: string
           subject_id: number
@@ -561,6 +571,7 @@ export type Database = {
           plan_id: number
           planned_seconds: number
           planning_version_id?: number | null
+          review_occurrence_id?: number | null
           scheduled_for: string
           status?: string
           subject_id: number
@@ -578,6 +589,7 @@ export type Database = {
           plan_id?: number
           planned_seconds?: number
           planning_version_id?: number | null
+          review_occurrence_id?: number | null
           scheduled_for?: string
           status?: string
           subject_id?: number
@@ -593,6 +605,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "study_plans"
             referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "study_tasks_review_occurrence_plan_user_fk"
+            columns: ["review_occurrence_id", "plan_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "review_occurrences"
+            referencedColumns: ["id", "plan_id", "user_id"]
           },
           {
             foreignKeyName: "study_tasks_subject_plan_user_fk"
@@ -663,9 +682,50 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      bootstrap_atlas_starter: { Args: never; Returns: number }
+      archive_plan_subject: { Args: { p_subject_id: number }; Returns: number }
+      archive_study_plan: { Args: { p_plan_id: number }; Returns: number }
       complete_review_occurrence: {
         Args: { p_rating?: string; p_review_id: number }
+        Returns: number
+      }
+      complete_review_occurrence_v2: {
+        Args: {
+          p_duration_seconds?: number
+          p_rating?: string
+          p_review_id: number
+        }
+        Returns: number
+      }
+      create_study_plan: {
+        Args: {
+          p_availability_minutes?: number[]
+          p_exam_date?: string
+          p_name: string
+          p_objective_type?: string
+          p_planning_mode?: string
+          p_review_intervals?: number[]
+          p_weekly_goal_minutes?: number
+        }
+        Returns: number
+      }
+      generate_study_week: {
+        Args: { p_plan_id?: number; p_week_start?: string }
+        Returns: number
+      }
+      record_manual_session: {
+        Args: {
+          p_activity_type?: string
+          p_create_review?: boolean
+          p_duration_minutes?: number
+          p_notes?: string
+          p_pages_read?: number
+          p_plan_id: number
+          p_questions_correct?: number
+          p_questions_total?: number
+          p_started_at?: string
+          p_subject_id: number
+          p_topic_id?: number
+        }
         Returns: number
       }
       record_task_session: {
@@ -673,6 +733,19 @@ export type Database = {
         Returns: number
       }
       reorganize_study_week: { Args: never; Returns: number }
+      reschedule_review_occurrence: {
+        Args: { p_due_at: string; p_review_id: number }
+        Returns: number
+      }
+      restore_plan_subject: { Args: { p_subject_id: number }; Returns: number }
+      restore_plan_topic: { Args: { p_topic_id: number }; Returns: number }
+      restore_study_plan: { Args: { p_plan_id: number }; Returns: number }
+      set_active_study_plan: { Args: { p_plan_id: number }; Returns: number }
+      set_plan_availability: {
+        Args: { p_availability_minutes: number[]; p_plan_id: number }
+        Returns: number
+      }
+      skip_review_occurrence: { Args: { p_review_id: number }; Returns: number }
     }
     Enums: {
       [_ in never]: never

@@ -20,6 +20,7 @@ import {
   setTaskCompletedAction,
   updateSubjectMinutesAction,
 } from "@/app/(app)/study-actions";
+import type { ActionResult } from "@/lib/action-result";
 import { LocalTimerDraftStore } from "@/lib/local-data-source";
 import type { StudyState } from "@/lib/types";
 
@@ -35,8 +36,9 @@ interface StudyContextValue {
   pauseTimer: () => void;
   resumeTimer: () => void;
   finishTimer: () => void;
+  cancelTimer: () => void;
   completeTask: (taskId: string) => void;
-  completeReview: (reviewId: string) => void;
+  completeReview: (reviewId: string, rating?: "difficult" | "normal" | "easy", durationMinutes?: number) => void;
   adjustSubjectMinutes: (subjectId: string, delta: number) => void;
   reorganizeWeek: () => void;
 }
@@ -103,16 +105,22 @@ export function StudyProvider({
   }, [state.timer.status]);
 
   const runMutation = useCallback(
-    (mutation: () => Promise<void>) => {
+    (
+      mutation: () => Promise<ActionResult>,
+      callbacks?: { onSuccess?: () => void; onError?: () => void },
+    ) => {
       setSyncStatus("saving");
       setSyncMessage("Salvando alterações…");
       startTransition(async () => {
         try {
-          await mutation();
+          const result = await mutation();
+          if (!result.ok) throw new Error(result.message);
+          callbacks?.onSuccess?.();
           router.refresh();
           setSyncStatus("saved");
-          setSyncMessage("Dados salvos na nuvem");
+          setSyncMessage(result.message);
         } catch (error) {
+          callbacks?.onError?.();
           setSyncStatus("error");
           setSyncMessage(error instanceof Error ? error.message : "Falha ao sincronizar");
           router.refresh();
@@ -179,7 +187,11 @@ export function StudyProvider({
       sessions: [
         {
           id: `optimistic-${Date.now()}`,
+          planId: state.planId ?? "",
+          subjectId: task.subjectId,
+          topicId: task.topicId,
           date: todayIso(),
+          startedAt: new Date().toISOString(),
           subject: task.subject,
           topic: task.topic,
           activity: task.activity,
@@ -191,20 +203,41 @@ export function StudyProvider({
         ...current.sessions,
       ],
       timer: {
-        taskId: null,
-        status: "idle",
-        accumulatedSeconds: 0,
+        taskId: task.id,
+        status: "paused",
+        accumulatedSeconds: durationSeconds,
         startedAt: null,
       },
     }));
-    timerStoreRef.current.clear();
-    runMutation(() => recordTaskSessionAction(task.id, durationSeconds));
+    runMutation(
+      () => recordTaskSessionAction(task.id, durationSeconds),
+      {
+        onSuccess: () => {
+          setState((current) => ({
+            ...current,
+            timer: { taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
+          }));
+          timerStoreRef.current.clear();
+        },
+      },
+    );
   }, [runMutation, state]);
+
+  const cancelTimer = useCallback(() => {
+    setState((current) => ({
+      ...current,
+      timer: { taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
+    }));
+    timerStoreRef.current.clear();
+    setSyncStatus("saved");
+    setSyncMessage("Cronômetro descartado; nenhuma sessão foi criada.");
+  }, []);
 
   const completeTask = useCallback(
     (taskId: string) => {
       const currentTask = state.tasks.find((task) => task.id === taskId);
       if (!currentTask) return;
+      if (currentTask.status === "completed" && currentTask.completedMinutes > 0) return;
       const completed = currentTask.status !== "completed";
       setState((current) => ({
         ...current,
@@ -224,14 +257,14 @@ export function StudyProvider({
   );
 
   const completeReview = useCallback(
-    (reviewId: string) => {
+    (reviewId: string, rating = "normal", durationMinutes = 10) => {
       setState((current) => ({
         ...current,
         reviews: current.reviews.map((review) =>
           review.id === reviewId ? { ...review, status: "completed" } : review,
         ),
       }));
-      runMutation(() => completeReviewAction(reviewId));
+      runMutation(() => completeReviewAction(reviewId, rating, durationMinutes));
     },
     [runMutation],
   );
@@ -240,7 +273,7 @@ export function StudyProvider({
     (subjectId: string, delta: number) => {
       const subject = state.subjects.find((item) => item.id === subjectId);
       if (!subject) return;
-      const targetMinutes = Math.max(25, subject.targetMinutes + delta);
+      const targetMinutes = Math.max(1, subject.targetMinutes + delta);
       setState((current) => ({
         ...current,
         subjects: current.subjects.map((item) =>
@@ -253,15 +286,6 @@ export function StudyProvider({
   );
 
   const reorganizeWeek = useCallback(() => {
-    setState((current) => ({
-      ...current,
-      lastPlannedAt: new Date().toISOString(),
-      tasks: current.tasks.map((task, index) =>
-        task.status === "completed"
-          ? task
-          : { ...task, scheduledLabel: index === 0 ? "Agora" : "Depois" },
-      ),
-    }));
     runMutation(reorganizeWeekAction);
   }, [runMutation]);
 
@@ -276,6 +300,7 @@ export function StudyProvider({
       pauseTimer,
       resumeTimer,
       finishTimer,
+      cancelTimer,
       completeTask,
       completeReview,
       adjustSubjectMinutes,
@@ -288,6 +313,7 @@ export function StudyProvider({
       completeTask,
       elapsedSeconds,
       finishTimer,
+      cancelTimer,
       pauseTimer,
       reorganizeWeek,
       resumeTimer,

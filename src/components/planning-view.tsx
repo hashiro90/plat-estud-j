@@ -1,195 +1,166 @@
 "use client";
 
 import {
+  Archive,
+  BookOpen,
   CalendarDays,
   Check,
-  ChevronDown,
+  ChevronRight,
   Clock3,
-  GripVertical,
-  Minus,
+  FileText,
+  Layers3,
+  LoaderCircle,
   Plus,
-  RefreshCw,
+  Settings2,
   Sparkles,
 } from "lucide-react";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useState } from "react";
 
-import { PageHeader } from "./page-header";
-import { clampPercent, formatMinutes } from "@/lib/format";
+import { archivePlanAction, restorePlanAction, switchPlanAction } from "@/app/(app)/study-actions";
+import { ActionFeedback } from "@/components/action-feedback";
+import { Modal } from "@/components/modal";
+import { PageHeader } from "@/components/page-header";
+import { PlanCreateForm } from "@/components/plan-create-form";
+import { PlanSettingsForm } from "@/components/plan-settings-form";
+import { RoutineEditor } from "@/components/routine-editor";
+import { SubjectsEditor } from "@/components/subjects-editor";
+import { WeekEditor } from "@/components/week-editor";
+import { useActionFeedback } from "@/hooks/use-action-feedback";
+import { formatMinutes } from "@/lib/format";
 import { useStudy } from "@/providers/study-provider";
 
-function isoDate(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
+type Tab = "overview" | "content" | "routine" | "week";
 
-function currentWeek() {
-  const today = new Date();
-  const todayKey = isoDate(today);
-  const monday = new Date(today);
-  monday.setHours(12, 0, 0, 0);
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const formatter = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });
+const tabs: Array<{ value: Tab; label: string; icon: typeof Settings2 }> = [
+  { value: "overview", label: "Visão geral", icon: Settings2 },
+  { value: "content", label: "Matérias e tópicos", icon: BookOpen },
+  { value: "routine", label: "Rotina e revisões", icon: Clock3 },
+  { value: "week", label: "Semana", icon: CalendarDays },
+];
 
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const value = new Date(monday);
-    value.setDate(monday.getDate() + index);
-    const key = isoDate(value);
-    const day = formatter.format(value).replace(".", "").slice(0, 3);
-    return {
-      day: day[0]?.toUpperCase() + day.slice(1),
-      date: String(value.getDate()),
-      dateIso: key,
-      status: key === todayKey ? "today" : key < todayKey ? "done" : "future",
-      value,
-    };
-  });
-
-  const first = days[0].value;
-  const last = days[6].value;
-  const month = new Intl.DateTimeFormat("pt-BR", { month: "long" });
-  const label = first.getMonth() === last.getMonth()
-    ? `Semana de ${first.getDate()} a ${last.getDate()} de ${month.format(last)}`
-    : `Semana de ${first.getDate()} de ${month.format(first)} a ${last.getDate()} de ${month.format(last)}`;
-  return { days, label };
-}
+const objectiveLabels = {
+  competition: "Concurso",
+  university: "Faculdade / vestibular",
+  certification: "Certificação",
+  residency: "Residência",
+  other: "Outro objetivo",
+};
 
 export function PlanningView() {
-  const { state, adjustSubjectMinutes, reorganizeWeek } = useStudy();
-  const [replanned, setReplanned] = useState(false);
-  const week = useMemo(() => currentWeek(), []);
+  const { state } = useStudy();
+  const [activeTab, setActiveTab] = useState<Tab>(state.subjects.length ? "overview" : "content");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const { pending, feedback, setFeedback, run } = useActionFeedback();
+  const activePlan = state.plan;
+  const timerBusy = state.timer.status !== "idle";
 
-  const totalTarget = state.subjects.reduce((sum, subject) => sum + subject.targetMinutes, 0);
-  const studyDays = Math.max(1, state.week.filter((day) => day.targetMinutes > 0).length);
-  const pendingReviews = state.reviews.filter((review) => review.status === "pending").length;
+  if (!activePlan) {
+    const inactivePlans = state.plans.filter((plan) => plan.status !== "archived");
+    const archivedPlans = state.plans.filter((plan) => plan.status === "archived");
+    return (
+      <div className="page-stack onboarding-page">
+        <PageHeader eyebrow="Primeiros passos" title="Monte seu plano de estudos" description="Você decide o objetivo, as matérias e o tempo disponível. Nada será preenchido com dados fictícios." />
+        <div className="onboarding-layout">
+          <section className="content-card onboarding-form-card">
+            <div className="onboarding-progress" aria-label="Etapas do onboarding"><span className="active">Objetivo</span><i /><span>Conteúdo</span><i /><span>Gerar semana</span></div>
+            <PlanCreateForm />
+          </section>
+          <aside className="onboarding-aside">
+            <span className="explainer-icon"><Sparkles size={21} /></span>
+            <small>Você está no controle</small>
+            <h2>Um plano real, não uma demonstração.</h2>
+            <p>Depois de criar, você adiciona as matérias e pode editar cada bloco gerado. O histórico fica separado por plano.</p>
+            <ul className="plain-check-list">
+              <li><Check size={15} /> Vários planos, um ativo por vez</li>
+              <li><Check size={15} /> Pesos e tópicos configuráveis</li>
+              <li><Check size={15} /> Disponibilidade por dia</li>
+              <li><Check size={15} /> Sem cobrança ou limites comerciais</li>
+            </ul>
+            {inactivePlans.length > 0 && (
+              <div className="existing-plan-list"><strong>Planos disponíveis</strong>{inactivePlans.map((plan) => <button type="button" key={plan.id} disabled={pending} onClick={() => run(() => switchPlanAction(plan.id))}><span>{plan.name}</span><ChevronRight size={15} /></button>)}</div>
+            )}
+            {archivedPlans.length > 0 && (
+              <div className="existing-plan-list archived"><strong>Arquivados</strong>{archivedPlans.map((plan) => <button type="button" key={plan.id} disabled={pending} onClick={() => run(() => restorePlanAction(plan.id))}><span>{plan.name}</span><small>Restaurar</small></button>)}</div>
+            )}
+            <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+          </aside>
+        </div>
+      </div>
+    );
+  }
 
-  const handleReplan = () => {
-    reorganizeWeek();
-    setReplanned(true);
-    window.setTimeout(() => setReplanned(false), 2800);
-  };
+  const activeSubjects = state.subjects.length;
+  const totalTopics = state.topics.length;
+  const availableMinutes = state.availability.reduce((sum, day) => sum + day.availableMinutes, 0);
+  const currentWeekTasks = state.tasks.filter((task) => state.week.some((day) => day.date === task.scheduledDate) && task.status !== "skipped");
 
   return (
-    <div className="page-stack">
+    <div className="page-stack plan-workspace-page">
       <PageHeader
-        eyebrow={week.label}
-        title="Planejamento"
-        description="Seu tempo disponível distribuído de forma clara e ajustável."
-        action={
-          <button className="button button-primary" type="button" onClick={handleReplan}>
-            {replanned ? <Check size={17} /> : <RefreshCw size={17} />}
-            {replanned ? "Semana reorganizada" : "Reorganizar semana"}
-          </button>
-        }
+        eyebrow="Seu sistema de estudos"
+        title={activePlan.name}
+        description="Configure o conteúdo, ajuste sua rotina e gere uma semana que você pode editar por completo."
+        action={<button className="button button-primary" type="button" onClick={() => setCreateOpen(true)} disabled={timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual primeiro" : undefined}><Plus size={17} /> Novo plano</button>}
       />
 
-      <section className="planner-summary">
-        <div>
-          <span className="summary-icon"><CalendarDays size={19} /></span>
-          <div><strong>{formatMinutes(totalTarget)}</strong><span>planejados</span></div>
+      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+
+      <section className="plan-identity-strip">
+        <div className="plan-identity-main">
+          <span className="plan-monogram">{activePlan.name.slice(0, 2).toUpperCase()}</span>
+          <div><small>Plano ativo</small><strong>{activePlan.name}</strong><span>{objectiveLabels[activePlan.objectiveType]}{activePlan.examDate ? ` · prova em ${new Intl.DateTimeFormat("pt-BR").format(new Date(`${activePlan.examDate}T12:00:00Z`))}` : ""}</span></div>
         </div>
-        <div>
-          <span className="summary-icon purple"><Clock3 size={19} /></span>
-          <div><strong>{formatMinutes(Math.round(totalTarget / studyDays))}</strong><span>média por dia</span></div>
-        </div>
-        <div>
-          <span className="summary-icon orange"><Sparkles size={19} /></span>
-          <div><strong>{pendingReviews} {pendingReviews === 1 ? "revisão" : "revisões"}</strong><span>já reservadas</span></div>
+        <div className="plan-quick-metrics">
+          <div><BookOpen size={16} /><span><strong>{activeSubjects}</strong> matérias</span></div>
+          <div><FileText size={16} /><span><strong>{totalTopics}</strong> tópicos</span></div>
+          <div><Clock3 size={16} /><span><strong>{formatMinutes(availableMinutes)}</strong> disponíveis</span></div>
+          <div><Layers3 size={16} /><span><strong>{currentWeekTasks.length}</strong> blocos na semana</span></div>
         </div>
       </section>
 
-      <section className="content-card calendar-card">
-        <div className="section-heading-row planner-heading">
-          <div>
-            <span className="section-kicker neutral">Visão semanal</span>
-            <h2>Agenda de estudos</h2>
-          </div>
-          <button className="select-button" type="button">
-            Semana atual <ChevronDown size={15} />
-          </button>
-        </div>
+      <nav className="workspace-tabs" aria-label="Seções do plano">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          return <button key={tab.value} className={activeTab === tab.value ? "active" : ""} type="button" onClick={() => setActiveTab(tab.value)} aria-current={activeTab === tab.value ? "page" : undefined}><Icon size={17} />{tab.label}</button>;
+        })}
+      </nav>
 
-        <div className="week-calendar">
-          {week.days.map((weekday) => {
-            const dayTasks = state.tasks.filter((task) => task.scheduledDate === weekday.dateIso);
-            return (
-              <div className={`calendar-day ${weekday.status}`} key={weekday.day}>
-                <div className="calendar-day-head">
-                  <span>{weekday.day}</span>
-                  <strong>{weekday.date}</strong>
-                  {weekday.status === "today" && <small>Hoje</small>}
-                </div>
-                <div className="calendar-day-body">
-                  {dayTasks.map((task) => (
-                    <article
-                      className={`calendar-task${task.status === "completed" ? " complete" : ""}`}
-                      key={`${weekday.day}-${task.id}`}
-                      style={{ "--task-color": task.color, "--task-soft": task.softColor } as CSSProperties}
-                    >
-                      <span className="calendar-task-time">{task.durationMinutes}m</span>
-                      <strong>{task.subject.replace("Direito ", "")}</strong>
-                      <small>{task.topic}</small>
-                    </article>
-                  ))}
-                  {dayTasks.length === 0 && <span className="rest-day">Livre</span>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <div className="planner-lower-grid">
-        <section className="content-card allocation-card">
-          <div className="section-heading-row">
-            <div>
-              <span className="section-kicker neutral">Distribuição inteligente</span>
-              <h2>Tempo por disciplina</h2>
-            </div>
-            <span className="soft-badge">Editável</span>
-          </div>
-
-          <div className="allocation-list">
-            {state.subjects.map((subject) => {
-              const percent = clampPercent((subject.targetMinutes / totalTarget) * 100);
-              return (
-                <article className="allocation-row" key={subject.id}>
-                  <GripVertical className="drag-handle" size={17} aria-hidden="true" />
-                  <span className="subject-swatch" style={{ background: subject.color }} />
-                  <div className="allocation-copy">
-                    <div><strong>{subject.shortName}</strong><span>{percent}% da semana</span></div>
-                    <div className="progress-track slim"><span style={{ width: `${percent}%`, background: subject.color }} /></div>
-                  </div>
-                  <div className="minute-stepper">
-                    <button type="button" onClick={() => adjustSubjectMinutes(subject.id, -15)} aria-label={`Reduzir tempo de ${subject.name}`}>
-                      <Minus size={14} />
-                    </button>
-                    <strong>{formatMinutes(subject.targetMinutes)}</strong>
-                    <button type="button" onClick={() => adjustSubjectMinutes(subject.id, 15)} aria-label={`Aumentar tempo de ${subject.name}`}>
-                      <Plus size={14} />
-                    </button>
-                  </div>
+      {activeTab === "overview" && (
+        <div className="plan-overview-grid">
+          <section className="content-card plan-settings-card"><PlanSettingsForm key={activePlan.id} plan={activePlan} /></section>
+          <aside className="content-card plan-list-card">
+            <div className="card-title-row"><div className="card-title-icon purple"><Layers3 size={19} /></div><div><span>Alternar contexto</span><h2>Seus planos</h2></div></div>
+            <div className="managed-plan-list">
+              {state.plans.filter((plan) => plan.status !== "archived").map((plan) => (
+                <article className={plan.id === activePlan.id ? "active" : ""} key={plan.id}>
+                  <span>{plan.name.slice(0, 2).toUpperCase()}</span>
+                  <div><strong>{plan.name}</strong><small>{plan.id === activePlan.id ? "Ativo agora" : objectiveLabels[plan.objectiveType]}</small></div>
+                  {plan.id === activePlan.id ? <Check size={16} /> : <button type="button" title={timerBusy ? "Conclua ou descarte o foco atual para trocar" : undefined} disabled={pending || timerBusy} onClick={() => run(() => switchPlanAction(plan.id))}>Ativar</button>}
                 </article>
-              );
-            })}
-          </div>
-        </section>
+              ))}
+            </div>
+            {state.plans.some((plan) => plan.status === "archived") && (
+              <details className="archived-plans-details"><summary>Planos arquivados ({state.plans.filter((plan) => plan.status === "archived").length})</summary><div>{state.plans.filter((plan) => plan.status === "archived").map((plan) => <button type="button" key={plan.id} disabled={pending || timerBusy} onClick={() => run(() => restorePlanAction(plan.id))}><span>{plan.name}</span><small>Restaurar e ativar</small></button>)}</div></details>
+            )}
+            <button className="button button-soft full-width" type="button" onClick={() => setCreateOpen(true)} disabled={timerBusy}><Plus size={16} /> Criar outro plano</button>
+            <button className="archive-plan-link" type="button" onClick={() => setArchiveOpen(true)} disabled={timerBusy}><Archive size={15} /> Arquivar plano ativo</button>
+          </aside>
+        </div>
+      )}
 
-        <aside className="planner-explainer">
-          <div className="explainer-icon"><Sparkles size={21} /></div>
-          <span>Como chegamos aqui</span>
-          <h2>Seu plano é explicável.</h2>
-          <p>Constitucional recebeu mais tempo porque combina alta importância, tópicos pendentes e boa aderência ao seu ritmo.</p>
-          <div className="factor-list">
-            <div><span>Importância</span><strong>40%</strong></div>
-            <div><span>Dificuldade</span><strong>30%</strong></div>
-            <div><span>Cobertura</span><strong>20%</strong></div>
-            <div><span>Recência</span><strong>10%</strong></div>
-          </div>
-        </aside>
-      </div>
+      {activeTab === "content" && <SubjectsEditor key={activePlan.id} planId={activePlan.id} subjects={state.subjects} topics={state.topics} archivedSubjects={state.archivedSubjects} archivedTopics={state.archivedTopics} />}
+      {activeTab === "routine" && <RoutineEditor key={activePlan.id} planId={activePlan.id} availability={state.availability} weeklyGoalMinutes={activePlan.weeklyGoalMinutes} reviewIntervals={state.reviewIntervals} />}
+      {activeTab === "week" && <WeekEditor key={activePlan.id} planId={activePlan.id} subjects={state.subjects} topics={state.topics} tasks={state.tasks} week={state.week} explanation={state.planningExplanation} timezone={state.timezone} />}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Criar outro plano" description="O novo plano ficará ativo; seus dados atuais permanecem guardados." size="large">
+        <PlanCreateForm onCreated={() => { setCreateOpen(false); setActiveTab("content"); }} />
+      </Modal>
+
+      <Modal open={archiveOpen} onClose={() => setArchiveOpen(false)} title="Arquivar plano ativo?" description="Nada será apagado do histórico." size="small">
+        <div className="confirm-copy"><strong>{activePlan.name}</strong><p>O plano sai da rotina atual. Se houver outro plano disponível, ele será ativado automaticamente.</p></div>
+        <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setArchiveOpen(false)}>Cancelar</button><button className="button button-danger" type="button" disabled={pending || timerBusy} onClick={() => run(() => archivePlanAction(activePlan.id), () => setArchiveOpen(false))}>{pending ? <LoaderCircle className="spin" size={16} /> : <Archive size={16} />} Arquivar</button></div>
+      </Modal>
     </div>
   );
 }

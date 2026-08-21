@@ -1,18 +1,25 @@
 "use client";
 
 import {
+  Check,
   ChevronDown,
   CloudAlert,
   CloudCheck,
   LoaderCircle,
   LogOut,
+  Plus,
+  Settings,
 } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { DesktopNav, MobileNav } from "./app-nav";
 import { Logo } from "./logo";
 import { TimerDock } from "./timer-dock";
 import { logoutAction } from "@/app/auth-actions";
+import { switchPlanAction } from "@/app/(app)/study-actions";
+import { ActionFeedback } from "@/components/action-feedback";
+import { useActionFeedback } from "@/hooks/use-action-feedback";
 import { useStudy } from "@/providers/study-provider";
 
 interface AppShellProps {
@@ -34,6 +41,8 @@ function initials(name: string) {
 
 export function AppShell({ children, user }: AppShellProps) {
   const { state, syncStatus, syncMessage } = useStudy();
+  const planAction = useActionFeedback();
+  const timerBusy = state.timer.status !== "idle";
   const SyncIcon = syncStatus === "error"
     ? CloudAlert
     : syncStatus === "saving"
@@ -44,14 +53,26 @@ export function AppShell({ children, user }: AppShellProps) {
     <div className="app-shell">
       <aside className="sidebar">
         <Logo />
-        <div className="plan-switcher">
-          <div className="plan-icon">AL</div>
-          <div>
-            <span>Plano ativo</span>
-            <strong>{state.planName}</strong>
+        <details className="plan-switcher-menu">
+          <summary className="plan-switcher">
+            <div className="plan-icon">{state.planName.slice(0, 2).toUpperCase()}</div>
+            <div><span>Plano ativo</span><strong>{state.planName}</strong></div>
+            <ChevronDown size={16} />
+          </summary>
+          <div className="plan-switcher-popover">
+            <span className="popover-label">Trocar de plano</span>
+            {timerBusy && <p>Conclua ou descarte o foco atual antes de trocar.</p>}
+            {state.plans.filter((plan) => plan.status !== "archived").map((plan) => (
+              <button key={plan.id} type="button" disabled={planAction.pending || plan.id === state.planId || timerBusy} onClick={() => planAction.run(() => switchPlanAction(plan.id))}>
+                <span className="mini-plan-icon">{plan.name.slice(0, 2).toUpperCase()}</span>
+                <span><strong>{plan.name}</strong><small>{plan.id === state.planId ? "Ativo" : "Abrir plano"}</small></span>
+                {plan.id === state.planId && <Check size={14} />}
+              </button>
+            ))}
+            {state.plans.filter((plan) => plan.status !== "archived").length === 0 && <p>Nenhum plano criado.</p>}
+            <Link href="/planejamento"><Plus size={15} /> Criar ou gerenciar planos</Link>
           </div>
-          <ChevronDown size={16} />
-        </div>
+        </details>
         <DesktopNav />
 
         <div className="sidebar-footer">
@@ -77,11 +98,11 @@ export function AppShell({ children, user }: AppShellProps) {
 
       <div className="mobile-topbar">
         <Logo />
-        <form action={logoutAction}>
-          <button className="icon-button" type="submit" aria-label="Sair da conta">
-            <LogOut size={19} />
-          </button>
-        </form>
+        <div className="mobile-topbar-actions">
+          <Link className="mobile-plan-link" href="/planejamento">{state.planId ? state.planName : "Criar plano"}</Link>
+          <Link className="icon-button" href="/configuracoes" aria-label="Abrir configurações"><Settings size={19} /></Link>
+          <form action={logoutAction}><button className="icon-button" type="submit" aria-label="Sair da conta"><LogOut size={19} /></button></form>
+        </div>
       </div>
 
       <div className="app-viewport">
@@ -89,6 +110,8 @@ export function AppShell({ children, user }: AppShellProps) {
       </div>
       <TimerDock />
       <MobileNav />
+      {planAction.feedback && <div className="global-action-feedback"><ActionFeedback result={planAction.feedback} onDismiss={() => planAction.setFeedback(null)} /></div>}
+      {syncStatus === "error" && !planAction.feedback && <div className="global-action-feedback"><ActionFeedback result={{ ok: false, message: syncMessage }} /></div>}
     </div>
   );
 }

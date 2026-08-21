@@ -1,6 +1,6 @@
 begin;
 
-select plan(18);
+select plan(66);
 
 select is(
   (
@@ -32,7 +32,7 @@ select is(
       ])
   ),
   48,
-  'Each application table has explicit select, insert, update, and delete policies'
+  'Each application table has explicit CRUD policies'
 );
 
 select is(
@@ -52,44 +52,31 @@ select is(
   'Anonymous users have no application table grants'
 );
 
+select ok(
+  to_regprocedure('public.bootstrap_atlas_starter()') is null,
+  'The automatic demo bootstrap no longer exists'
+);
+
+select ok(
+  to_regclass('public.study_tasks_review_occurrence_plan_user_fk_idx') is not null,
+  'The composite review-task integrity foreign key has a covering index'
+);
+
 insert into auth.users (
-  instance_id,
-  id,
-  aud,
-  role,
-  email,
-  encrypted_password,
-  email_confirmed_at,
-  raw_app_meta_data,
-  raw_user_meta_data,
-  created_at,
-  updated_at
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
 ) values
   (
     '00000000-0000-0000-0000-000000000000',
     '11111111-1111-4111-8111-111111111111',
-    'authenticated',
-    'authenticated',
-    'atlas-owner-a@example.test',
-    '',
-    now(),
-    '{"provider":"email","providers":["email"]}',
-    '{}',
-    now(),
-    now()
+    'authenticated', 'authenticated', 'atlas-owner-a@example.test', '', now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now()
   ),
   (
     '00000000-0000-0000-0000-000000000000',
     '22222222-2222-4222-8222-222222222222',
-    'authenticated',
-    'authenticated',
-    'atlas-owner-b@example.test',
-    '',
-    now(),
-    '{"provider":"email","providers":["email"]}',
-    '{}',
-    now(),
-    now()
+    'authenticated', 'authenticated', 'atlas-owner-b@example.test', '', now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now()
   );
 
 set local role authenticated;
@@ -100,25 +87,331 @@ select set_config(
 );
 
 select lives_ok(
-  $$ select public.bootstrap_atlas_starter() $$,
-  'Owner A can bootstrap an isolated starter workspace'
+  $$
+    select public.create_study_plan(
+      'Plano A', 'competition', null::date, 300, 'weekly',
+      array[0,60,60,60,60,60,120], array[1,7,30]
+    )
+  $$,
+  'Owner A can create a real study plan'
+);
+
+select is((select count(*)::integer from public.study_plans), 1, 'The first plan is visible to its owner');
+select is((select count(*)::integer from public.profiles), 1, 'Plan creation prepares the owner profile');
+select is((select count(*)::integer from public.review_profiles), 1, 'Plan creation prepares one review profile');
+select is((select sum(available_minutes)::integer from public.availability_slots), 420, 'Plan creation persists the supplied availability');
+
+select lives_ok(
+  $$
+    select public.create_study_plan(
+      'Plano B', 'certification', null::date, 240, 'cycle',
+      array[0,30,30,30,30,30,0], array[1,5,20]
+    )
+  $$,
+  'The owner can create a second plan'
+);
+
+select is((select count(*)::integer from public.study_plans), 2, 'Both plans are preserved');
+select is((select count(*)::integer from public.study_plans where status = 'active'), 1, 'Exactly one plan is active');
+select is((select count(*)::integer from public.study_plans where status = 'inactive'), 1, 'The previous plan becomes inactive');
+
+select lives_ok(
+  $$ select public.set_active_study_plan((select id from public.study_plans where name = 'Plano A')) $$,
+  'The owner can switch plans atomically'
+);
+
+select is((select name from public.study_plans where status = 'active'), 'Plano A', 'The requested plan becomes active');
+
+insert into public.plan_subjects (
+  plan_id, user_id, name, short_name, color, soft_color,
+  importance, difficulty, target_minutes, sort_order
+)
+select id, user_id, 'Matemática', 'Matemática', '#2f7d63', '#e5f3ed', 5, 4, 1, 0
+from public.study_plans
+where status = 'active';
+
+insert into public.plan_topics (subject_id, plan_id, user_id, name, status, sort_order)
+select id, plan_id, user_id, 'Álgebra', 'in_progress', 0 from public.plan_subjects;
+
+insert into public.plan_topics (subject_id, plan_id, user_id, name, status, sort_order)
+select id, plan_id, user_id, 'Geometria', 'not_started', 1 from public.plan_subjects;
+
+select is((select count(*)::integer from public.plan_subjects), 1, 'The owner can add a subject');
+select is((select count(*)::integer from public.plan_topics), 2, 'The owner can add topics');
+
+select lives_ok(
+  $$
+    select public.set_plan_availability(
+      (select id from public.study_plans where status = 'active'),
+      array[60,60,60,60,60,60,60]
+    )
+  $$,
+  'Availability is replaced atomically'
 );
 
 select is(
-  (select count(*)::integer from public.study_plans),
-  1,
-  'Owner A sees one own plan'
+  (
+    select sum(slot.available_minutes)::integer
+    from public.availability_slots as slot
+    join public.study_plans as plan on plan.id = slot.plan_id and plan.status = 'active'
+  ),
+  420,
+  'The new availability is authoritative for the active plan'
 );
 
 select lives_ok(
-  $$ select public.bootstrap_atlas_starter() $$,
-  'Bootstrapping is idempotent'
+  $$ select public.generate_study_week((select id from public.study_plans where status = 'active'), null) $$,
+  'The deterministic planner generates a week'
+);
+
+select ok((select count(*) from public.study_tasks where status = 'pending') > 0, 'Generation creates pending study blocks');
+select ok((select ceil(sum(planned_seconds) / 60.0) from public.study_tasks) <= 300, 'Generated blocks do not exceed the weekly goal');
+select is(
+  (
+    select count(*)::integer
+      from public.study_tasks
+     where private.atlas_local_date(scheduled_for, 'America/Sao_Paulo')
+       < private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo')
+  ),
+  0,
+  'Current-week generation never creates a task in the past'
+);
+select ok(
+  (select count(distinct topic_id) from public.study_tasks where topic_id is not null) > 1,
+  'Generation rotates through active topics instead of repeating only the first one'
+);
+select is((select count(*)::integer from public.planning_versions), 1, 'Generation creates an auditable version');
+
+create temporary table locked_task_snapshot as
+select id, scheduled_for
+from public.study_tasks
+where status = 'pending'
+order by id
+limit 1;
+
+update public.study_tasks
+set locked = true
+where id = (select id from locked_task_snapshot);
+
+select lives_ok(
+  $$ select public.generate_study_week((select id from public.study_plans where status = 'active'), null) $$,
+  'Regeneration succeeds with a protected task'
 );
 
 select is(
-  (select count(*)::integer from public.study_plans),
+  (
+    select count(*)::integer
+    from public.study_tasks as task
+    join locked_task_snapshot as snapshot
+      on snapshot.id = task.id
+     and snapshot.scheduled_for = task.scheduled_for
+    where task.locked
+  ),
   1,
-  'Idempotent bootstrap does not duplicate the active plan'
+  'Regeneration preserves the protected task and its schedule'
+);
+
+select is((select count(*)::integer from public.planning_versions), 2, 'Regeneration creates a second planning version');
+
+select lives_ok(
+  $$
+    select public.record_manual_session(
+      (select id from public.study_plans where status = 'active'),
+      (select id from public.plan_subjects limit 1),
+      (select id from public.plan_topics where name = 'Álgebra'),
+      'theory', 30, clock_timestamp() - interval '1 hour',
+      'Sessão de teste', 10, null, null, true
+    )
+  $$,
+  'A manual study session is recorded atomically'
+);
+
+select is((select count(*)::integer from public.study_sessions where source = 'manual'), 1, 'The manual session is persisted');
+select is((select count(*)::integer from public.review_occurrences where status = 'pending' and step = 1), 1, 'A manual topic session creates the first review');
+
+insert into public.study_tasks (
+  plan_id, user_id, subject_id, topic_id, review_occurrence_id,
+  task_type, scheduled_for, planned_seconds, status
+)
+select plan_id, user_id, subject_id, topic_id, id,
+       'review', due_at, 1500, 'pending'
+from public.review_occurrences
+where status = 'pending' and step = 1;
+
+select lives_ok(
+  $$
+    select public.complete_review_occurrence_v2(
+      (select id from public.review_occurrences where status = 'pending' limit 1),
+      'normal', 600
+    )
+  $$,
+  'A review can be completed with recall rating and duration'
+);
+
+select is((select count(*)::integer from public.review_occurrences where status = 'completed'), 1, 'The completed review is retained');
+select is((select count(*)::integer from public.study_sessions where activity_type = 'review'), 1, 'Completing a review records a review session');
+select is((select count(*)::integer from public.review_occurrences where status = 'pending' and step = 2), 1, 'Completing a review creates exactly one next step');
+select is((select count(*)::integer from public.study_tasks where task_type = 'review' and status = 'completed'), 1, 'Completing a review also completes its planned task');
+
+insert into public.study_tasks (
+  plan_id, user_id, subject_id, topic_id, review_occurrence_id,
+  task_type, scheduled_for, planned_seconds, status
+)
+select plan_id, user_id, subject_id, topic_id, id,
+       'review', due_at, 1500, 'pending'
+from public.review_occurrences
+where status = 'pending' and step = 2;
+
+select lives_ok(
+  $$
+    select public.reschedule_review_occurrence(
+      (select id from public.review_occurrences where status = 'pending' limit 1),
+      clock_timestamp() + interval '2 days'
+    )
+  $$,
+  'A pending review can be explicitly rescheduled'
+);
+
+select is((select count(*)::integer from public.review_occurrences where status = 'rescheduled'), 1, 'The previous occurrence records the reschedule decision');
+select is((select count(*)::integer from public.review_occurrences where status = 'pending'), 1, 'Rescheduling leaves one pending occurrence in the chain');
+select is((select count(*)::integer from public.study_tasks where task_type = 'review' and status = 'skipped'), 1, 'Rescheduling also retires the previous planned review task');
+
+insert into public.study_tasks (
+  plan_id, user_id, subject_id, topic_id, review_occurrence_id,
+  task_type, scheduled_for, planned_seconds, status
+)
+select plan_id, user_id, subject_id, topic_id, id,
+       'review', due_at, 1500, 'pending'
+from public.review_occurrences
+where status = 'pending';
+
+select lives_ok(
+  $$ select public.skip_review_occurrence((select id from public.review_occurrences where status = 'pending' limit 1)) $$,
+  'A pending review can be explicitly skipped'
+);
+
+select is((select count(*)::integer from public.review_occurrences where status = 'pending'), 0, 'Skipping does not generate another review');
+select is((select count(*)::integer from public.study_tasks where task_type = 'review' and status = 'skipped'), 2, 'Skipping also retires its planned review task');
+
+select lives_ok(
+  $$
+    select public.record_task_session(
+      (select id from public.study_tasks where status = 'pending' order by scheduled_for limit 1),
+      1500
+    )
+  $$,
+  'A timed task completion is atomic'
+);
+
+select is((select count(*)::integer from public.study_sessions where task_id is not null), 1, 'Timed completion creates one linked session');
+
+select throws_ok(
+  $$
+    select public.record_task_session(
+      (select task_id from public.study_sessions where task_id is not null limit 1),
+      1500
+    )
+  $$,
+  'P0002', null,
+  'A completed task cannot create a duplicate timed session'
+);
+
+select lives_ok(
+  $$ select public.archive_study_plan((select id from public.study_plans where name = 'Plano A')) $$,
+  'The active plan can be archived without deleting history'
+);
+
+select is((select name from public.study_plans where status = 'active'), 'Plano B', 'Archiving activates the latest available plan');
+
+select lives_ok(
+  $$ select public.restore_study_plan((select id from public.study_plans where name = 'Plano A')) $$,
+  'An archived plan can be restored'
+);
+
+select is((select name from public.study_plans where status = 'active'), 'Plano A', 'Restoring also activates the plan');
+
+select throws_ok(
+  $$ update public.review_profiles set interval_days = array[7,1] $$,
+  '23514', null,
+  'Review intervals must be positive and strictly increasing'
+);
+
+select lives_ok(
+  $$ select public.archive_plan_subject((select id from public.plan_subjects limit 1)) $$,
+  'A subject and its topics can be archived atomically'
+);
+
+select is(
+  (
+    (select count(*) from public.plan_subjects where archived_at is not null)
+    + (select count(*) from public.plan_topics where archived_at is not null)
+  )::integer,
+  3,
+  'Atomic subject archival includes every active topic'
+);
+
+select lives_ok(
+  $$ select public.restore_plan_subject((select id from public.plan_subjects limit 1)) $$,
+  'An archived subject can be restored atomically'
+);
+
+select is(
+  (
+    (select count(*) from public.plan_subjects where archived_at is not null)
+    + (select count(*) from public.plan_topics where archived_at is not null)
+  )::integer,
+  0,
+  'Restoring a subject also restores topics archived in the same operation'
+);
+
+update public.plan_topics
+set archived_at = clock_timestamp()
+where name = 'Geometria';
+
+select lives_ok(
+  $$ select public.restore_plan_topic((select id from public.plan_topics where name = 'Geometria')) $$,
+  'An individually archived topic can be restored'
+);
+
+select is(
+  (select count(*)::integer from public.plan_topics where name = 'Geometria' and archived_at is null),
+  1,
+  'The restored topic becomes active again'
+);
+
+insert into public.plan_subjects (
+  plan_id, user_id, name, short_name, color, soft_color,
+  importance, difficulty, target_minutes, sort_order
+)
+select id, user_id, cycle_subject.name, cycle_subject.name, cycle_subject.color, '#eef2f6',
+       3, 3, 1, cycle_subject.sort_order
+from public.study_plans
+cross join (values ('Ciclo A', '#35729a', 0), ('Ciclo B', '#6c5aa7', 1))
+  as cycle_subject(name, color, sort_order)
+where study_plans.name = 'Plano B';
+
+select lives_ok(
+  $$
+    select public.generate_study_week(
+      (select id from public.study_plans where name = 'Plano B'),
+      private.atlas_week_start(
+        private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+        1::smallint
+      ) + 7
+    )
+  $$,
+  'Cycle mode generates a future week'
+);
+
+select is(
+  (
+    select (array_agg(subject.name order by task.scheduled_for, task.id))[1:4]
+      from public.study_tasks as task
+      join public.plan_subjects as subject on subject.id = task.subject_id
+     where task.plan_id = (select id from public.study_plans where name = 'Plano B')
+  ),
+  array['Ciclo A', 'Ciclo B', 'Ciclo A', 'Ciclo B'],
+  'Cycle mode follows the configured subject order repeatedly'
 );
 
 reset role;
@@ -130,91 +423,37 @@ select set_config(
 );
 
 select lives_ok(
-  $$ select public.bootstrap_atlas_starter() $$,
-  'Owner B can bootstrap a separate workspace'
+  $$
+    select public.create_study_plan(
+      'Plano do B', 'other', null::date, 120, 'weekly',
+      array[0,30,30,30,30,0,0], array[1,7,30]
+    )
+  $$,
+  'Owner B can create an isolated workspace'
 );
 
-select is(
-  (select count(*)::integer from public.study_plans),
-  1,
-  'Owner B cannot read owner A data'
-);
-
-reset role;
-set local role authenticated;
-select set_config(
-  'request.jwt.claims',
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}',
-  true
-);
+select is((select count(*)::integer from public.study_plans), 1, 'Owner B sees only its own plan');
 
 select throws_ok(
   $$
     insert into public.study_plans (user_id, name)
-    values ('22222222-2222-4222-8222-222222222222', 'Foreign plan')
+    values ('11111111-1111-4111-8111-111111111111', 'Foreign plan')
   $$,
-  '42501',
-  null,
-  'Owner A cannot insert a plan for owner B'
+  '42501', null,
+  'Owner B cannot insert a plan for owner A'
 );
 
 select throws_ok(
   $$
     update public.study_plans
-       set user_id = '22222222-2222-4222-8222-222222222222'
-     where user_id = '11111111-1111-4111-8111-111111111111'
+       set user_id = '11111111-1111-4111-8111-111111111111'
+     where user_id = '22222222-2222-4222-8222-222222222222'
   $$,
-  '42501',
-  null,
-  'An owner cannot transfer a row to another user'
+  '42501', null,
+  'An owner cannot transfer ownership'
 );
 
-select lives_ok(
-  $$
-    select public.record_task_session(
-      (select id from public.study_tasks where status = 'pending' order by scheduled_for limit 1),
-      1500
-    )
-  $$,
-  'Completing a timed task is atomic and allowed for its owner'
-);
-
-select is(
-  (select count(*)::integer from public.study_sessions where task_id is not null),
-  1,
-  'Completing a task creates exactly one linked session'
-);
-
-select lives_ok(
-  $$
-    select public.complete_review_occurrence(
-      (select id from public.review_occurrences where status = 'pending' and step = 2 order by due_at limit 1),
-      'normal'
-    )
-  $$,
-  'Completing a review atomically schedules its next occurrence'
-);
-
-select is(
-  (
-    select count(*)::integer
-    from public.review_occurrences
-    where status = 'pending'
-  ),
-  3,
-  'A completed review is replaced by one next pending occurrence'
-);
-
-select lives_ok(
-  $$ select public.reorganize_study_week() $$,
-  'Replanning runs as one authorized database transaction'
-);
-
-select is(
-  (select count(*)::integer from public.planning_versions),
-  2,
-  'Replanning creates one auditable planning version'
-);
+select is((select count(*)::integer from public.study_plans), 1, 'Cross-user rows remain invisible after mutation attempts');
 
 reset role;
 set local role anon;
@@ -222,8 +461,7 @@ select set_config('request.jwt.claims', '{"role":"anon"}', true);
 
 select throws_ok(
   $$ select count(*) from public.study_plans $$,
-  '42501',
-  null,
+  '42501', null,
   'Anonymous users cannot read private study plans'
 );
 

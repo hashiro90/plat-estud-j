@@ -13,7 +13,7 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/", label: "Hoje", icon: LayoutDashboard },
-  { href: "/planejamento", label: "Planejamento", icon: CalendarDays },
+  { href: "/planejamento", label: "Meu plano", icon: CalendarDays },
   { href: "/revisoes", label: "Revisões", icon: RotateCcw },
   { href: "/historico", label: "Histórico", icon: History },
   { href: "/estatisticas", label: "Estatísticas", icon: BarChart3 },
@@ -46,11 +46,14 @@ export function DesktopNav() {
       })}
 
       <p className="nav-label nav-label-secondary">Preferências</p>
-      <button className="nav-link nav-button" type="button" disabled>
+      <Link
+        href="/configuracoes"
+        className={`nav-link${isCurrent(pathname, "/configuracoes") ? " active" : ""}`}
+        aria-current={isCurrent(pathname, "/configuracoes") ? "page" : undefined}
+      >
         <Settings size={19} strokeWidth={1.9} />
         <span>Configurações</span>
-        <span className="soon-pill">em breve</span>
-      </button>
+      </Link>
     </nav>
   );
 }
@@ -71,7 +74,7 @@ export function MobileNav() {
             aria-current={active ? "page" : undefined}
           >
             <Icon size={20} strokeWidth={active ? 2.4 : 1.9} />
-            <span>{item.label === "Planejamento" ? "Plano" : item.label}</span>
+            <span>{item.label === "Meu plano" ? "Plano" : item.label}</span>
           </Link>
         );
       })}
