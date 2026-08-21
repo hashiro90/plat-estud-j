@@ -338,20 +338,19 @@ summary:focus-visible {
   width: 100%;
 }
 
-.profile-button {
-  width: 100%;
-  color: inherit;
-  background: transparent;
-  border-right: 0;
-  border-bottom: 0;
-  border-left: 0;
-  text-align: left;
-  cursor: pointer;
+.profile-row form {
+  width: auto;
 }
 
-.profile-button:hover {
+.profile-logout {
+  color: rgb(255 255 255 / 55%);
+  background: transparent;
+  border-color: transparent;
+}
+
+.profile-logout:hover {
+  color: white;
   background: rgb(255 255 255 / 5%);
-  border-radius: 12px;
 }
 
 .profile-copy {
@@ -523,14 +522,15 @@ summary:focus-visible {
 }
 
 .button-ghost {
-  color: rgb(255 255 255 / 68%);
+  color: var(--ink-soft);
   background: transparent;
-  border: 1px solid rgb(255 255 255 / 13%);
+  border: 1px solid var(--line);
 }
 
 .button-ghost:hover {
-  color: white;
-  background: rgb(255 255 255 / 6%);
+  color: var(--forest-800);
+  background: var(--forest-50);
+  border-color: #cbdcd4;
 }
 
 .full-width {
@@ -749,6 +749,17 @@ summary:focus-visible {
   gap: 10px;
 }
 
+.focus-card .button-ghost {
+  color: rgb(255 255 255 / 68%);
+  border-color: rgb(255 255 255 / 13%);
+}
+
+.focus-card .button-ghost:hover {
+  color: white;
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 20%);
+}
+
 .focus-button {
   color: #183d32;
   background: #f6eed9;
@@ -843,6 +854,7 @@ summary:focus-visible {
   align-items: center;
   color: var(--ink-faint);
   font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .task-meta strong {
@@ -2599,6 +2611,7 @@ summary:focus-visible {
 .field > span { color: var(--ink-soft); font-size: 10px; font-weight: 700; }
 .field > span small { color: var(--ink-faint); font-size: 8px; font-weight: 500; }
 .field > small { color: var(--ink-faint); font-size: 9px; line-height: 1.45; }
+.field > small.field-error-text { color: var(--danger); }
 .field input,
 .field select,
 .field textarea,
@@ -2922,7 +2935,7 @@ summary:focus-visible {
 @media (max-width: 1200px) {
   .app-main { padding-inline: 30px; }
   .dashboard-layout { grid-template-columns: minmax(0, 1fr) 300px; }
-  .task-meta span { display: none; }
+  .task-meta .task-activity { display: none; }
   .review-summary-grid { grid-template-columns: repeat(2, 1fr); }
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .session-row { grid-template-columns: 65px 39px minmax(150px, 1fr) 70px 55px; }
@@ -3151,6 +3164,8 @@ summary:focus-visible {
 @media (max-width: 600px) {
   .form-grid.two-columns { grid-template-columns: 1fr; }
   .form-grid .span-two { grid-column: auto; }
+  .workspace-tabs { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
+  .workspace-tabs button { min-width: 0; padding: 0 8px; line-height: 1.25; }
   .availability-input-grid { grid-template-columns: repeat(4, 1fr); }
   .capacity-note { align-items: flex-start; flex-wrap: wrap; }
   .capacity-note small { width: 100%; margin-left: 24px; }

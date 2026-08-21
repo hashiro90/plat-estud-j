@@ -60,7 +60,7 @@ export function PlanSettingsForm({ plan }: { plan: StudyPlanDetails }) {
         </label>
         <label className="field">
           <span>Meta semanal</span>
-          <div className="input-with-suffix"><input type="number" min={25} max={10080} step={15} value={weeklyGoalMinutes} onChange={(event) => setWeeklyGoalMinutes(Number(event.target.value))} /><span>min</span></div>
+          <div className="input-with-suffix"><input type="number" min={25} max={10080} step={5} value={weeklyGoalMinutes} onChange={(event) => setWeeklyGoalMinutes(Number(event.target.value))} /><span>min</span></div>
         </label>
         <label className="field">
           <span>Modo</span>

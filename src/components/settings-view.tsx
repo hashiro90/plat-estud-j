@@ -39,6 +39,13 @@ export function SettingsView({
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const { pending, feedback, setFeedback, run } = useActionFeedback();
 
+  function closeDelete() {
+    if (pending) return;
+    setFeedback(null);
+    setDeleteConfirmation("");
+    setDeleteOpen(false);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     run(() => updateProfileAction({ displayName: name, timezone: zone, weekStartsOn: weekStart }));
@@ -58,7 +65,7 @@ export function SettingsView({
   return (
     <div className="page-stack settings-page">
       <PageHeader eyebrow="Preferências" title="Configurações" description="Perfil, datas e acesso aos seus dados em um só lugar." />
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      {!deleteOpen && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
       <div className="settings-grid">
         <section className="content-card settings-card">
           <form className="workspace-form" onSubmit={submit}>
@@ -84,15 +91,16 @@ export function SettingsView({
 
         <section className="content-card settings-card danger-settings-card">
           <div className="card-title-row"><div className="card-title-icon danger"><AlertTriangle size={19} /></div><div><span>Zona de risco</span><h2>Excluir minha conta</h2><p>Remove definitivamente o acesso e todos os planos, tarefas, sessões e revisões associados.</p></div></div>
-          <button className="button button-danger" type="button" onClick={() => { setDeleteConfirmation(""); setDeleteOpen(true); }}><Trash2 size={16} /> Excluir conta e dados</button>
+          <button className="button button-danger" type="button" onClick={() => { setFeedback(null); setDeleteConfirmation(""); setDeleteOpen(true); }} disabled={pending}><Trash2 size={16} /> Excluir conta e dados</button>
         </section>
       </div>
 
-      <Modal open={deleteOpen} onClose={() => !pending && setDeleteOpen(false)} title="Excluir conta definitivamente?" description="Esta ação é irreversível e encerra seu acesso imediatamente." size="small">
+      <Modal open={deleteOpen} onClose={closeDelete} title="Excluir conta definitivamente?" description="Esta ação é irreversível e encerra seu acesso imediatamente." size="small">
         <form className="workspace-form" onSubmit={deleteAccount}>
+          <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
           <div className="destructive-warning"><AlertTriangle size={19} /><div><strong>Todos os dados de {email} serão apagados.</strong><p>Exporte seus dados antes de continuar, se quiser guardar uma cópia.</p></div></div>
           <label className="field"><span>Digite EXCLUIR para confirmar</span><input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" required autoFocus /></label>
-          <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setDeleteOpen(false)} disabled={pending}>Cancelar</button><button className="button button-danger" type="submit" disabled={pending || deleteConfirmation !== "EXCLUIR"}>{pending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Excluir definitivamente</button></div>
+          <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeDelete} disabled={pending}>Cancelar</button><button className="button button-danger" type="submit" disabled={pending || deleteConfirmation !== "EXCLUIR"}>{pending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Excluir definitivamente</button></div>
         </form>
       </Modal>
     </div>

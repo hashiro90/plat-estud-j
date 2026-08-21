@@ -88,6 +88,7 @@ export function HistoryView({
   const correctTotal = sessions.reduce((sum, session) => sum + (session.questionsCorrect ?? 0), 0);
   const accuracy = questionTotal ? Math.round((correctTotal / questionTotal) * 100) : null;
   const availableSubjects = catalog.subjects.filter((subject) => planId === "all" || subject.planId === planId);
+  const timerBusy = state.timer.status !== "idle";
 
   function filtersFromControls(days: HistoryFilters["days"] = Number(period) as HistoryFilters["days"]): HistoryFilters {
     return {
@@ -104,7 +105,7 @@ export function HistoryView({
     setHistoryFeedback(null);
     startHistoryTransition(async () => {
       const result = await loadHistoryPageAction(filters, cursor);
-      setHistoryFeedback({ ok: result.ok, message: result.message });
+      setHistoryFeedback(result.ok ? null : { ok: false, message: result.message });
       if (!result.ok || !result.data) return;
       setSessions((current) => append ? [...current, ...result.data!.sessions] : result.data!.sessions);
       setNextCursor(result.data.nextCursor);
@@ -127,6 +128,7 @@ export function HistoryView({
   }
 
   function openEdit(session: StudySession) {
+    setFeedback(null);
     setEditTarget(session);
     setEditActivity(session.activity);
     setEditDuration(Math.round(session.durationSeconds / 60));
@@ -137,9 +139,25 @@ export function HistoryView({
     setEditCorrect(session.questionsCorrect === undefined ? "" : String(session.questionsCorrect));
   }
 
+  function closeEdit() {
+    setFeedback(null);
+    setEditTarget(null);
+  }
+
+  function closeDelete() {
+    setFeedback(null);
+    setDeleteTarget(null);
+  }
+
   function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editTarget) return;
+    const total = editQuestions === "" ? null : Number(editQuestions);
+    const correct = editCorrect === "" ? null : Number(editCorrect);
+    if (correct !== null && (total === null || correct > total)) {
+      setFeedback({ ok: false, message: "Informe o total de questões e deixe os acertos iguais ou menores que ele." });
+      return;
+    }
     run(() => updateManualSessionAction({
       sessionId: editTarget.id,
       activity: editActivity,
@@ -147,8 +165,8 @@ export function HistoryView({
       startedAt: new Date(editStartedAt).toISOString(),
       notes: editNotes,
       pagesRead: editPages ? Number(editPages) : null,
-      questionsTotal: editQuestions ? Number(editQuestions) : null,
-      questionsCorrect: editCorrect ? Number(editCorrect) : null,
+      questionsTotal: total,
+      questionsCorrect: correct,
     }), () => {
       setEditTarget(null);
       reloadCurrentPage();
@@ -165,8 +183,8 @@ export function HistoryView({
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Registro de estudos" title="Histórico" description="Consulte sessões de todos os planos com filtros e paginação estável." action={state.planId ? <button className="button button-primary" type="button" onClick={() => setManualOpen(true)} disabled={!state.subjects.length}><Plus size={17} /> Registrar estudo</button> : <Link className="button button-primary" href="/planejamento">Ativar ou criar plano</Link>} />
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      <PageHeader eyebrow="Registro de estudos" title="Histórico" description="Consulte sessões de todos os planos com filtros e paginação estável." action={state.planId ? <button className="button button-primary" type="button" onClick={() => setManualOpen(true)} disabled={!state.subjects.length || timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual antes de registrar outra sessão" : undefined}><Plus size={17} /> Registrar estudo</button> : <Link className="button button-primary" href="/planejamento">Ativar ou criar plano</Link>} />
+      {!editTarget && !deleteTarget && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
       <ActionFeedback result={historyFeedback} onDismiss={() => setHistoryFeedback(null)} />
 
       <section className="history-summary">
@@ -176,12 +194,12 @@ export function HistoryView({
       </section>
 
       <section className="content-card history-card">
-        <div className="history-period-row"><span>Período</span><div className="segmented-control">{(["7", "30", "90"] as Period[]).map((value) => <button key={value} className={period === value ? "active" : ""} type="button" onClick={() => changePeriod(value)} disabled={historyPending}>{value} dias</button>)}</div></div>
+        <div className="history-period-row"><span>Período</span><div className="segmented-control" role="group" aria-label="Período do histórico">{(["7", "30", "90"] as Period[]).map((value) => <button key={value} className={period === value ? "active" : ""} type="button" onClick={() => changePeriod(value)} disabled={historyPending} aria-pressed={period === value}>{value} dias</button>)}</div></div>
         <form className="history-toolbar" onSubmit={applyFilters}>
-          <label className="search-field"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Buscar matéria, tópico ou observação" /></label>
-          <label className="select-field"><Filter size={16} /><select value={planId} onChange={(event) => { setPlanId(event.target.value); setSubjectId("all"); }}><option value="all">Todos os planos</option>{catalog.plans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name}{plan.status === "archived" ? " (arquivado)" : ""}</option>)}</select><ChevronDown size={15} /></label>
-          <label className="select-field"><select value={subjectId} onChange={(event) => setSubjectId(event.target.value)}><option value="all">Todas as matérias</option>{availableSubjects.map((subject) => <option value={subject.id} key={`${subject.planId}-${subject.id}`}>{subject.name}{planId === "all" ? ` · ${catalog.plans.find((plan) => plan.id === subject.planId)?.name ?? "Plano"}` : ""}</option>)}</select><ChevronDown size={15} /></label>
-          <label className="select-field"><select value={activity} onChange={(event) => setActivity(event.target.value as ActivityFilter)}><option value="all">Todas as atividades</option><option value="theory">Teoria</option><option value="questions">Questões</option><option value="review">Revisão</option><option value="other">Outros</option></select><ChevronDown size={15} /></label>
+          <label className="search-field"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={120} placeholder="Buscar matéria, tópico ou observação" aria-label="Buscar no histórico" /></label>
+          <label className="select-field"><Filter size={16} /><select value={planId} onChange={(event) => { setPlanId(event.target.value); setSubjectId("all"); }} aria-label="Filtrar por plano"><option value="all">Todos os planos</option>{catalog.plans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name}{plan.status === "archived" ? " (arquivado)" : ""}</option>)}</select><ChevronDown size={15} /></label>
+          <label className="select-field"><select value={subjectId} onChange={(event) => setSubjectId(event.target.value)} aria-label="Filtrar por matéria"><option value="all">Todas as matérias</option>{availableSubjects.map((subject) => <option value={subject.id} key={`${subject.planId}-${subject.id}`}>{subject.name}{planId === "all" ? ` · ${catalog.plans.find((plan) => plan.id === subject.planId)?.name ?? "Plano"}` : ""}</option>)}</select><ChevronDown size={15} /></label>
+          <label className="select-field"><select value={activity} onChange={(event) => setActivity(event.target.value as ActivityFilter)} aria-label="Filtrar por atividade"><option value="all">Todas as atividades</option><option value="theory">Teoria</option><option value="questions">Questões</option><option value="review">Revisão</option><option value="other">Outros</option></select><ChevronDown size={15} /></label>
           <button className="button button-soft" type="submit" disabled={historyPending}>{historyPending ? <LoaderCircle className="spin" size={16} /> : <Filter size={16} />} Filtrar</button>
         </form>
 
@@ -194,7 +212,7 @@ export function HistoryView({
               <span className="activity-pill">{activityLabel(session.activity)}</span>
               {session.questionsTotal ? <span className="question-score"><CheckCircle2 size={15} /> {session.questionsCorrect ?? 0}/{session.questionsTotal}</span> : <span className="question-score muted">—</span>}
               <strong className="session-duration">{formatDuration(session.durationSeconds)}</strong>
-              <div className="row-actions session-actions">{session.source === "manual" ? <><button className="icon-button subtle" type="button" onClick={() => openEdit(session)} aria-label={`Editar sessão de ${session.topic}`}><Edit3 size={15} /></button><button className="icon-button subtle danger-icon" type="button" onClick={() => setDeleteTarget(session)} aria-label={`Excluir sessão de ${session.topic}`}><Trash2 size={15} /></button></> : <span title="Sessões cronometradas mantêm a duração calculada pelos segmentos">Protegida</span>}</div>
+              <div className="row-actions session-actions">{session.source === "manual" ? <><button className="icon-button subtle" type="button" onClick={() => openEdit(session)} aria-label={`Editar sessão de ${session.topic}`}><Edit3 size={15} /></button><button className="icon-button subtle danger-icon" type="button" onClick={() => { setFeedback(null); setDeleteTarget(session); }} aria-label={`Excluir sessão de ${session.topic}`}><Trash2 size={15} /></button></> : <span title="Sessões cronometradas mantêm a duração calculada pelos segmentos">Protegida</span>}</div>
             </article>
           ))}
           {!historyPending && sessions.length === 0 && <div className="empty-state"><span><History size={25} /></span><strong>Nenhum registro encontrado.</strong><p>Ajuste o período ou os filtros.</p></div>}
@@ -204,21 +222,22 @@ export function HistoryView({
 
       {state.planId && <ManualSessionModal open={manualOpen} onClose={() => setManualOpen(false)} onSaved={reloadCurrentPage} planId={state.planId} subjects={state.subjects} topics={state.topics} />}
 
-      <Modal open={editTarget !== null} onClose={() => setEditTarget(null)} title="Editar registro manual" description="A alteração recalcula as métricas; revisões já criadas mantêm suas datas." size="large">
+      <Modal open={editTarget !== null} onClose={closeEdit} title="Editar registro manual" description="A alteração recalcula as métricas; revisões já criadas mantêm suas datas." size="large">
         <form className="workspace-form" onSubmit={saveEdit}>
+          <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
           <div className="form-grid two-columns">
             <label className="field"><span>Atividade</span><select value={editActivity} onChange={(event) => setEditActivity(event.target.value as ActivityType)}><option value="theory">Teoria</option><option value="questions">Questões</option><option value="review">Revisão</option><option value="other">Outra</option></select></label>
-            <label className="field"><span>Duração</span><div className="input-with-suffix"><input type="number" min={1} max={1440} step={5} value={editDuration} onChange={(event) => setEditDuration(Number(event.target.value))} /><span>min</span></div></label>
+            <label className="field"><span>Duração</span><div className="input-with-suffix"><input type="number" min={1} max={1440} step={1} value={editDuration} onChange={(event) => setEditDuration(Number(event.target.value))} required /><span>min</span></div></label>
             <label className="field span-two"><span>Início</span><input type="datetime-local" value={editStartedAt} onChange={(event) => setEditStartedAt(event.target.value)} required /></label>
-            <label className="field"><span>Páginas</span><input type="number" min={0} value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>
-            <div className="field question-fields"><span>Questões</span><div><input type="number" min={0} value={editCorrect} onChange={(event) => setEditCorrect(event.target.value)} placeholder="Acertos" /><span>/</span><input type="number" min={0} value={editQuestions} onChange={(event) => setEditQuestions(event.target.value)} placeholder="Total" /></div></div>
-            <label className="field span-two"><span>Observação</span><textarea rows={3} maxLength={2000} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} /></label>
+            <label className="field"><span>Páginas</span><input type="number" min={0} max={1000000} value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>
+            <div className="field question-fields"><span>Questões</span><div><input type="number" min={0} max={1000000} value={editCorrect} onChange={(event) => setEditCorrect(event.target.value)} placeholder="Acertos" aria-label="Questões corretas" /><span>/</span><input type="number" min={0} max={1000000} value={editQuestions} onChange={(event) => setEditQuestions(event.target.value)} placeholder="Total" aria-label="Total de questões" /></div></div>
+            <label className="field span-two"><span>Observação</span><textarea rows={3} maxLength={2000} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} /><small>{editNotes.length}/2000 caracteres</small></label>
           </div>
-          <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setEditTarget(null)}>Cancelar</button><button className="button button-primary" type="submit" disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Salvar alterações</button></div>
+          <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeEdit}>Cancelar</button><button className="button button-primary" type="submit" disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Salvar alterações</button></div>
         </form>
       </Modal>
 
-      <Modal open={deleteTarget !== null} onClose={() => setDeleteTarget(null)} title="Excluir registro manual?" description="Esta ação remove a sessão das métricas; revisões já criadas serão preservadas." size="small"><div className="confirm-copy"><strong>{deleteTarget?.topic}</strong><p>{deleteTarget ? `${formatSessionDate(deleteTarget.date)} · ${formatDuration(deleteTarget.durationSeconds)}` : ""}</p></div><div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setDeleteTarget(null)}>Cancelar</button><button className="button button-danger" type="button" onClick={remove} disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Excluir</button></div></Modal>
+      <Modal open={deleteTarget !== null} onClose={closeDelete} title="Excluir registro manual?" description="Esta ação remove a sessão das métricas; revisões já criadas serão preservadas." size="small"><ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} /><div className="confirm-copy"><strong>{deleteTarget?.topic}</strong><p>{deleteTarget ? `${formatSessionDate(deleteTarget.date)} · ${formatDuration(deleteTarget.durationSeconds)}` : ""}</p></div><div className="form-actions"><button className="button button-ghost" type="button" onClick={closeDelete}>Cancelar</button><button className="button button-danger" type="button" onClick={remove} disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Excluir</button></div></Modal>
     </div>
   );
 }

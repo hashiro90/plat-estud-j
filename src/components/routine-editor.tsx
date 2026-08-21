@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { updateAvailabilityAction, updateReviewSettingsAction } from "@/app/(app)/study-actions";
 import { ActionFeedback } from "@/components/action-feedback";
 import { useActionFeedback } from "@/hooks/use-action-feedback";
+import { parseReviewIntervals } from "@/lib/review-intervals";
 import type { AvailabilityDay } from "@/lib/types";
 
 const dayOrder = [1, 2, 3, 4, 5, 6, 0];
@@ -27,6 +28,7 @@ export function RoutineEditor({
   const reviewAction = useActionFeedback();
 
   const total = values.reduce((sum, value) => sum + value, 0);
+  const intervalValidation = parseReviewIntervals(intervalText);
 
   function setPreset(preset: "weekdays" | "daily" | "clear") {
     if (preset === "weekdays") setValues([0, 60, 60, 60, 60, 60, 0]);
@@ -41,8 +43,11 @@ export function RoutineEditor({
 
   function saveReviews(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const intervals = intervalText.split(/[;,\s]+/).filter(Boolean).map(Number);
-    reviewAction.run(() => updateReviewSettingsAction(planId, intervals));
+    if (intervalValidation.error) {
+      reviewAction.setFeedback({ ok: false, message: intervalValidation.error });
+      return;
+    }
+    reviewAction.run(() => updateReviewSettingsAction(planId, intervalValidation.values));
   }
 
   return (
@@ -89,12 +94,13 @@ export function RoutineEditor({
           <ActionFeedback result={reviewAction.feedback} onDismiss={() => reviewAction.setFeedback(null)} />
           <label className="field">
             <span>Intervalos em dias</span>
-            <input value={intervalText} onChange={(event) => setIntervalText(event.target.value)} placeholder="1, 7, 30" required />
-            <small>Use valores crescentes, separados por vírgula.</small>
+            <input value={intervalText} onChange={(event) => { setIntervalText(event.target.value); reviewAction.setFeedback(null); }} placeholder="1, 7, 30" aria-invalid={Boolean(intervalValidation.error)} aria-describedby={`routine-review-interval-help${intervalValidation.error ? " routine-review-interval-error" : ""}`} required />
+            <small id="routine-review-interval-help">Use valores crescentes, separados por vírgula.</small>
+            {intervalValidation.error && <small className="field-error-text" id="routine-review-interval-error">{intervalValidation.error}</small>}
           </label>
           <div className="review-preview-cycle" aria-label="Prévia do ciclo">
             <span>Estudo</span>
-            {intervalText.split(/[;,\s]+/).filter(Boolean).slice(0, 6).map((item, index) => (
+            {intervalValidation.values.filter((value) => Number.isInteger(value) && value >= 1 && value <= 3650).slice(0, 6).map((item, index) => (
               <div key={`${item}-${index}`}><i /><span>D+{item}</span></div>
             ))}
           </div>
@@ -102,7 +108,7 @@ export function RoutineEditor({
             <RotateCcw size={17} />
             <p>Ao concluir, você informa se a lembrança foi difícil, normal ou fácil. O próximo intervalo é ajustado sem criar duplicatas.</p>
           </div>
-          <div className="form-actions"><button className="button button-primary" type="submit" disabled={reviewAction.pending}>{reviewAction.pending ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />} Salvar ciclo</button></div>
+          <div className="form-actions"><button className="button button-primary" type="submit" disabled={reviewAction.pending || Boolean(intervalValidation.error)} title={intervalValidation.error ?? undefined}>{reviewAction.pending ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />} Salvar ciclo</button></div>
         </form>
       </section>
     </div>

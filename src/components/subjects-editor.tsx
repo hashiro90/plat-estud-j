@@ -158,9 +158,25 @@ export function SubjectsEditor({
   }
 
   function openTopic(topic: PlanTopic) {
+    setFeedback(null);
     setTopicModal(topic);
     setTopicName(topic.name);
     setTopicStatus(topic.status);
+  }
+
+  function closeSubjectModal() {
+    setFeedback(null);
+    setSubjectModal(null);
+  }
+
+  function closeTopicModal() {
+    setFeedback(null);
+    setTopicModal(null);
+  }
+
+  function closeArchiveModal() {
+    setFeedback(null);
+    setArchiveTarget(null);
   }
 
   function saveTopic(event: FormEvent<HTMLFormElement>) {
@@ -185,19 +201,19 @@ export function SubjectsEditor({
           <h2>Matérias e tópicos</h2>
           <p className="section-description">Importância, dificuldade e cobertura entram no cálculo da semana.</p>
         </div>
-        <button className="button button-primary" type="button" onClick={() => setSubjectModal("new")}>
+        <button className="button button-primary" type="button" onClick={() => { setFeedback(null); setSubjectModal("new"); }}>
           <Plus size={17} /> Adicionar matéria
         </button>
       </div>
 
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      {!subjectModal && !topicModal && !archiveTarget && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
 
       {subjects.length === 0 ? (
         <div className="empty-state generous">
           <span><BookOpen size={26} /></span>
           <strong>Adicione sua primeira matéria.</strong>
           <p>Depois você poderá cadastrar tópicos e gerar uma semana equilibrada.</p>
-          <button className="button button-primary" type="button" onClick={() => setSubjectModal("new")}><Plus size={16} /> Adicionar matéria</button>
+          <button className="button button-primary" type="button" onClick={() => { setFeedback(null); setSubjectModal("new"); }}><Plus size={16} /> Adicionar matéria</button>
         </div>
       ) : (
         <div className="subject-editor-list">
@@ -215,8 +231,8 @@ export function SubjectsEditor({
                   <div className="row-actions" onClick={(event) => event.preventDefault()}>
                     <button className="icon-button subtle" type="button" disabled={pending || subjectIndex === 0} onClick={() => run(() => moveSubjectAction(subject.id, "up"))} aria-label={`Mover ${subject.name} para cima`}><ArrowUp size={15} /></button>
                     <button className="icon-button subtle" type="button" disabled={pending || subjectIndex === subjects.length - 1} onClick={() => run(() => moveSubjectAction(subject.id, "down"))} aria-label={`Mover ${subject.name} para baixo`}><ArrowDown size={15} /></button>
-                    <button className="icon-button subtle" type="button" onClick={() => setSubjectModal(subject)} aria-label={`Editar ${subject.name}`}><Edit3 size={15} /></button>
-                    <button className="icon-button subtle danger-icon" type="button" onClick={() => setArchiveTarget({ type: "subject", id: subject.id, name: subject.name })} aria-label={`Arquivar ${subject.name}`}><Archive size={15} /></button>
+                    <button className="icon-button subtle" type="button" onClick={() => { setFeedback(null); setSubjectModal(subject); }} aria-label={`Editar ${subject.name}`}><Edit3 size={15} /></button>
+                    <button className="icon-button subtle danger-icon" type="button" onClick={() => { setFeedback(null); setArchiveTarget({ type: "subject", id: subject.id, name: subject.name }); }} aria-label={`Arquivar ${subject.name}`}><Archive size={15} /></button>
                   </div>
                   <ChevronDown className="details-chevron" size={17} />
                 </summary>
@@ -237,18 +253,18 @@ export function SubjectsEditor({
                         <option value="completed">Concluído</option>
                       </select>
                       <div className="row-actions">
-                        <button className="icon-button subtle" type="button" disabled={pending || topicIndex === 0} onClick={() => run(() => moveTopicAction(topic.id, "up"))} aria-label="Mover tópico para cima"><ArrowUp size={14} /></button>
-                        <button className="icon-button subtle" type="button" disabled={pending || topicIndex === subjectTopics.length - 1} onClick={() => run(() => moveTopicAction(topic.id, "down"))} aria-label="Mover tópico para baixo"><ArrowDown size={14} /></button>
+                        <button className="icon-button subtle" type="button" disabled={pending || topicIndex === 0} onClick={() => run(() => moveTopicAction(topic.id, "up"))} aria-label={`Mover ${topic.name} para cima`}><ArrowUp size={14} /></button>
+                        <button className="icon-button subtle" type="button" disabled={pending || topicIndex === subjectTopics.length - 1} onClick={() => run(() => moveTopicAction(topic.id, "down"))} aria-label={`Mover ${topic.name} para baixo`}><ArrowDown size={14} /></button>
                         <button className="icon-button subtle" type="button" onClick={() => openTopic(topic)} aria-label={`Editar ${topic.name}`}><Edit3 size={14} /></button>
-                        <button className="icon-button subtle danger-icon" type="button" onClick={() => setArchiveTarget({ type: "topic", id: topic.id, name: topic.name })} aria-label={`Arquivar ${topic.name}`}><Trash2 size={14} /></button>
+                        <button className="icon-button subtle danger-icon" type="button" onClick={() => { setFeedback(null); setArchiveTarget({ type: "topic", id: topic.id, name: topic.name }); }} aria-label={`Arquivar ${topic.name}`}><Trash2 size={14} /></button>
                       </div>
                     </article>
                   ))}
 
                   {subjectTopics.length === 0 && <p className="inline-empty">Nenhum tópico. Você pode gerar blocos livres ou detalhar o conteúdo abaixo.</p>}
                   <form className="inline-add-form" onSubmit={(event) => addTopic(event, subject.id)}>
-                    <input value={newTopicNames[subject.id] ?? ""} onChange={(event) => setNewTopicNames((current) => ({ ...current, [subject.id]: event.target.value }))} placeholder="Adicionar tópico, capítulo ou assunto" maxLength={180} required />
-                    <button className="button button-soft" type="submit" disabled={pending}><Plus size={15} /> Adicionar</button>
+                    <input value={newTopicNames[subject.id] ?? ""} onChange={(event) => setNewTopicNames((current) => ({ ...current, [subject.id]: event.target.value }))} placeholder="Adicionar tópico, capítulo ou assunto" maxLength={180} required aria-label={`Novo tópico em ${subject.name}`} />
+                    <button className="button button-soft" type="submit" disabled={pending} aria-label={`Adicionar tópico em ${subject.name}`}><Plus size={15} /> Adicionar</button>
                   </form>
                 </div>
               </details>
@@ -282,7 +298,8 @@ export function SubjectsEditor({
         </details>
       )}
 
-      <Modal open={subjectModal !== null} onClose={() => setSubjectModal(null)} title={subjectModal === "new" ? "Nova matéria" : "Editar matéria"} description="Esses pesos ajudam o Atlas a explicar a distribuição de tempo.">
+      <Modal open={subjectModal !== null} onClose={closeSubjectModal} title={subjectModal === "new" ? "Nova matéria" : "Editar matéria"} description="Esses pesos ajudam o Atlas a explicar a distribuição de tempo.">
+        <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
         {subjectModal && (
           <SubjectForm
             key={subjectModal === "new" ? "new" : subjectModal.id}
@@ -290,22 +307,24 @@ export function SubjectsEditor({
             planId={planId}
             pending={pending}
             onSubmit={(operation) => runAndClose(operation)}
-            onCancel={() => setSubjectModal(null)}
+            onCancel={closeSubjectModal}
           />
         )}
       </Modal>
 
-      <Modal open={topicModal !== null} onClose={() => setTopicModal(null)} title="Editar tópico" size="small">
+      <Modal open={topicModal !== null} onClose={closeTopicModal} title="Editar tópico" size="small">
         <form className="workspace-form" onSubmit={saveTopic}>
+          <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
           <label className="field"><span>Nome</span><input value={topicName} onChange={(event) => setTopicName(event.target.value)} maxLength={180} required autoFocus /></label>
           <label className="field"><span>Status</span><select value={topicStatus} onChange={(event) => setTopicStatus(event.target.value as TopicStatus)}><option value="not_started">Não iniciado</option><option value="in_progress">Em andamento</option><option value="completed">Concluído</option></select></label>
-          <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setTopicModal(null)}>Cancelar</button><button className="button button-primary" type="submit" disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Salvar</button></div>
+          <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeTopicModal}>Cancelar</button><button className="button button-primary" type="submit" disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Salvar</button></div>
         </form>
       </Modal>
 
-      <Modal open={archiveTarget !== null} onClose={() => setArchiveTarget(null)} title={`Arquivar ${archiveTarget?.type === "subject" ? "matéria" : "tópico"}?`} description="Nada será apagado do histórico." size="small">
+      <Modal open={archiveTarget !== null} onClose={closeArchiveModal} title={`Arquivar ${archiveTarget?.type === "subject" ? "matéria" : "tópico"}?`} description="Nada será apagado do histórico." size="small">
+        <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
         <div className="confirm-copy"><strong>{archiveTarget?.name}</strong><p>O item deixa de aparecer no plano e na próxima geração. Sessões já registradas continuam disponíveis.</p></div>
-        <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setArchiveTarget(null)}>Cancelar</button><button className="button button-danger" type="button" onClick={confirmArchive} disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Archive size={16} />} Arquivar</button></div>
+        <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeArchiveModal}>Cancelar</button><button className="button button-danger" type="button" onClick={confirmArchive} disabled={pending}>{pending ? <LoaderCircle className="spin" size={16} /> : <Archive size={16} />} Arquivar</button></div>
       </Modal>
     </section>
   );

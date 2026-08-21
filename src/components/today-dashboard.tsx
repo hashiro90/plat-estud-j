@@ -61,7 +61,7 @@ export function TodayDashboard() {
         eyebrow={formatLongDate()}
         title="Seu foco começa aqui."
         description={state.subjects.length ? "Veja o próximo bloco, registre o que aconteceu e ajuste sem culpa." : "Adicione matérias ao plano para gerar seu primeiro roteiro."}
-        action={<button className="button button-primary" type="button" onClick={() => setManualOpen(true)} disabled={!state.subjects.length}><Plus size={17} /> Registrar estudo</button>}
+        action={<button className="button button-primary" type="button" onClick={() => setManualOpen(true)} disabled={!state.subjects.length || timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual antes de registrar outra sessão" : undefined}><Plus size={17} /> Registrar estudo</button>}
       />
 
       <div className="dashboard-layout">
@@ -98,13 +98,20 @@ export function TodayDashboard() {
             <div className="task-list">
               {weekTasks.slice(0, 8).map((task, index) => {
                 const canToggle = !task.reviewOccurrenceId && (task.status !== "completed" || task.completedMinutes === 0);
+                const scheduleLabel = new Intl.DateTimeFormat("pt-BR", {
+                  weekday: "short",
+                  day: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: state.timezone,
+                }).format(new Date(task.scheduledAt));
                 return (
                 <article className={`task-row${task.status === "completed" ? " completed" : ""}`} key={task.id}>
-                  <button className="task-check" type="button" onClick={() => completeTask(task.id)} disabled={!canToggle || activeTask?.id === task.id} aria-label={task.reviewOccurrenceId ? `Conclua ${task.topic} pela fila de revisões` : task.status === "completed" ? canToggle ? `Reabrir ${task.topic}` : `${task.topic} concluído com sessão registrada` : `Concluir ${task.topic}`}>{task.status === "completed" ? <Check size={15} /> : <span>{index + 1}</span>}</button>
+                  <button className="task-check" type="button" onClick={() => completeTask(task.id)} disabled={!canToggle || activeTask?.id === task.id} aria-label={task.reviewOccurrenceId ? `Conclua ${task.topic}, ${scheduleLabel}, pela fila de revisões` : task.status === "completed" ? canToggle ? `Reabrir ${task.topic}, ${scheduleLabel}` : `${task.topic}, ${scheduleLabel}, concluído com sessão registrada` : `Concluir ${task.topic}, ${scheduleLabel}`}>{task.status === "completed" ? <Check size={15} /> : <span>{index + 1}</span>}</button>
                   <span className="task-accent" style={{ background: task.color }} />
                   <div className="task-copy"><strong>{task.topic}</strong><span>{task.subject}</span></div>
-                  <div className="task-meta"><span>{activityLabel(task.activity)}</span><strong>{task.durationMinutes} min</strong></div>
-                  {task.status === "pending" && (task.reviewOccurrenceId ? <Link className="icon-button subtle" href="/revisoes" aria-label={`Abrir revisão de ${task.topic}`}><RotateCcw size={16} /></Link> : <button className="icon-button subtle" type="button" onClick={() => !timerBusy && startTimer(task.id)} disabled={timerBusy} aria-label={`Iniciar ${task.topic}`}><Play size={16} fill="currentColor" /></button>)}
+                  <div className="task-meta"><span className="task-schedule">{scheduleLabel}</span><span className="task-activity">{activityLabel(task.activity)}</span><strong>{task.durationMinutes} min</strong></div>
+                  {task.status === "pending" && (task.reviewOccurrenceId ? <Link className="icon-button subtle" href="/revisoes" aria-label={`Abrir revisão de ${task.topic}, ${scheduleLabel}`}><RotateCcw size={16} /></Link> : <button className="icon-button subtle" type="button" onClick={() => !timerBusy && startTimer(task.id)} disabled={timerBusy} aria-label={`Iniciar ${task.topic}, ${scheduleLabel}`}><Play size={16} fill="currentColor" /></button>)}
                 </article>
                 );
               })}

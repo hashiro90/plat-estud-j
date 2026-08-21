@@ -47,17 +47,36 @@ export function ManualSessionModal({
     : subjects[0]?.id ?? "";
 
   const subjectTopics = topics.filter((topic) => topic.subjectId === selectedSubjectId);
+  const reviewEligible = Boolean(topicId) && activity !== "review";
 
-  function close() {
+  function resetForm() {
     setSaved(false);
     setFeedback(null);
+    setSubjectId(subjects[0]?.id ?? "");
     setTopicId("");
+    setActivity("theory");
+    setDurationMinutes(25);
     setStartedAt(nowLocalInput());
+    setNotes("");
+    setPagesRead("");
+    setQuestionsTotal("");
+    setQuestionsCorrect("");
+    setCreateReview(true);
+  }
+
+  function close() {
+    resetForm();
     onClose();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const total = questionsTotal === "" ? null : Number(questionsTotal);
+    const correct = questionsCorrect === "" ? null : Number(questionsCorrect);
+    if (correct !== null && (total === null || correct > total)) {
+      setFeedback({ ok: false, message: "Informe o total de questões e deixe os acertos iguais ou menores que ele." });
+      return;
+    }
     run(() => recordManualSessionAction({
       planId,
       subjectId: selectedSubjectId,
@@ -67,9 +86,9 @@ export function ManualSessionModal({
       startedAt: new Date(startedAt).toISOString(),
       notes,
       pagesRead: pagesRead ? Number(pagesRead) : null,
-      questionsTotal: questionsTotal ? Number(questionsTotal) : null,
-      questionsCorrect: questionsCorrect ? Number(questionsCorrect) : null,
-      createReview: Boolean(topicId) && activity !== "review" && createReview,
+      questionsTotal: total,
+      questionsCorrect: correct,
+      createReview: reviewEligible && createReview,
     }), () => {
       setSaved(true);
       onSaved?.();
@@ -78,14 +97,14 @@ export function ManualSessionModal({
 
   return (
     <Modal open={open} onClose={close} title="Registrar estudo" description="Adicione uma sessão feita fora do cronômetro." size="large">
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      {!saved && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
       {saved ? (
         <div className="modal-success-state">
           <span><Check size={25} /></span>
           <strong>Estudo salvo no histórico.</strong>
           <p>As métricas e a fila de revisão já foram atualizadas.</p>
           <div className="form-actions">
-            <button className="button button-ghost" type="button" onClick={() => { setSaved(false); setFeedback(null); setStartedAt(nowLocalInput()); }}>Registrar outro</button>
+            <button className="button button-ghost" type="button" onClick={resetForm}>Registrar outro</button>
             <button className="button button-primary" type="button" onClick={close}>Concluir</button>
           </div>
         </div>
@@ -116,18 +135,18 @@ export function ManualSessionModal({
             </label>
             <label className="field">
               <span>Duração</span>
-              <div className="input-with-suffix"><input type="number" min={1} max={1440} step={5} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))} required /><span>min</span></div>
+              <div className="input-with-suffix"><input type="number" min={1} max={1440} step={1} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))} required /><span>min</span></div>
             </label>
             <label className="field span-two">
               <span>Início</span>
               <input type="datetime-local" value={startedAt} max={nowLocalInput()} onChange={(event) => setStartedAt(event.target.value)} required />
             </label>
-            <label className="field"><span>Páginas <small>opcional</small></span><input type="number" min={0} value={pagesRead} onChange={(event) => setPagesRead(event.target.value)} placeholder="0" /></label>
-            <div className="field question-fields"><span>Questões <small>opcional</small></span><div><input type="number" min={0} value={questionsCorrect} onChange={(event) => setQuestionsCorrect(event.target.value)} placeholder="Acertos" aria-label="Questões corretas" /><span>/</span><input type="number" min={0} value={questionsTotal} onChange={(event) => setQuestionsTotal(event.target.value)} placeholder="Total" aria-label="Total de questões" /></div></div>
-            <label className="field span-two"><span>Observação <small>opcional</small></span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={2000} rows={3} placeholder="Material usado, dificuldades, próximo passo…" /></label>
-            <label className={`check-field span-two${!topicId || activity === "review" ? " disabled" : ""}`}>
-              <input type="checkbox" checked={createReview} onChange={(event) => setCreateReview(event.target.checked)} disabled={!topicId || activity === "review"} />
-              <span><strong><RotateCcw size={15} /> Gerar revisão deste tópico</strong><small>{topicId ? "Usa o ciclo configurado no plano." : "Escolha um tópico para habilitar."}</small></span>
+            <label className="field"><span>Páginas <small>opcional</small></span><input type="number" min={0} max={1000000} value={pagesRead} onChange={(event) => setPagesRead(event.target.value)} placeholder="0" /></label>
+            <div className="field question-fields"><span>Questões <small>opcional</small></span><div><input type="number" min={0} max={1000000} value={questionsCorrect} onChange={(event) => setQuestionsCorrect(event.target.value)} placeholder="Acertos" aria-label="Questões corretas" /><span>/</span><input type="number" min={0} max={1000000} value={questionsTotal} onChange={(event) => setQuestionsTotal(event.target.value)} placeholder="Total" aria-label="Total de questões" /></div></div>
+            <label className="field span-two"><span>Observação <small>opcional</small></span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={2000} rows={3} placeholder="Material usado, dificuldades, próximo passo…" /><small>{notes.length}/2000 caracteres</small></label>
+            <label className={`check-field span-two${reviewEligible ? "" : " disabled"}`}>
+              <input type="checkbox" checked={reviewEligible && createReview} onChange={(event) => setCreateReview(event.target.checked)} disabled={!reviewEligible} />
+              <span><strong><RotateCcw size={15} /> Gerar revisão deste tópico</strong><small>{!topicId ? "Escolha um tópico para habilitar." : activity === "review" ? "Uma revisão concluída não cria outra fila paralela." : "Usa o ciclo configurado no plano."}</small></span>
             </label>
           </div>
           <div className="form-actions">

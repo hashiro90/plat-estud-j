@@ -57,8 +57,8 @@ export function ReviewsView() {
   const [rating, setRating] = useState<"difficult" | "normal" | "easy">("normal");
   const [duration, setDuration] = useState(10);
   const [rescheduleTarget, setRescheduleTarget] = useState<ReviewItem | null>(null);
-  const [rescheduleDate, setRescheduleDate] = useState(tomorrowLocal);
-  const [rescheduleMinimum, setRescheduleMinimum] = useState(nowLocal);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleMinimum, setRescheduleMinimum] = useState("");
   const [skipTarget, setSkipTarget] = useState<ReviewItem | null>(null);
   const { pending: actionPending, feedback, setFeedback, run } = useActionFeedback();
 
@@ -67,15 +67,33 @@ export function ReviewsView() {
   const completed = state.reviews.filter((review) => review.status === "completed").length;
   const urgentCount = pending.filter((review) => review.bucket !== "upcoming").length;
   const suggestedMinutes = urgentCount * Math.min(15, state.plan?.minimumBlockMinutes ?? 15);
+  const timerBusy = state.timer.status !== "idle";
 
   if (!state.planId || !state.plan) {
     return <div className="page-stack"><PageHeader eyebrow="Memória em dia" title="Revisões" description="Crie um plano para configurar seus intervalos e começar a fila." /><div className="content-card empty-state generous"><span><RotateCcw size={26} /></span><strong>A fila nasce dos seus estudos.</strong><p>Ao registrar uma sessão com tópico, o Atlas agenda as próximas revisões.</p><Link className="button button-primary" href="/planejamento">Criar plano</Link></div></div>;
   }
 
   function openComplete(review: ReviewItem) {
+    if (timerBusy) return;
+    setFeedback(null);
     setCompleteTarget(review);
     setRating("normal");
     setDuration(10);
+  }
+
+  function closeComplete() {
+    setCompleteTarget(null);
+    setFeedback(null);
+  }
+
+  function closeReschedule() {
+    setRescheduleTarget(null);
+    setFeedback(null);
+  }
+
+  function closeSkip() {
+    setSkipTarget(null);
+    setFeedback(null);
   }
 
   function complete(event: FormEvent<HTMLFormElement>) {
@@ -98,7 +116,7 @@ export function ReviewsView() {
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Memória em dia" title="Revisões" description="Conclua, classifique, reagende ou ignore cada item de forma explícita." />
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      {!completeTarget && !rescheduleTarget && !skipTarget && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
 
       <section className="review-summary-grid" aria-label="Resumo das revisões">
         <article className="summary-stat danger"><span><AlertCircle size={19} /></span><div><strong>{pending.filter((item) => item.bucket === "overdue").length}</strong><small>{pending.filter((item) => item.bucket === "overdue").length === 1 ? "atrasada" : "atrasadas"}</small></div><p>Prioridade mais alta</p></article>
@@ -111,7 +129,7 @@ export function ReviewsView() {
         <section className="content-card reviews-queue-card">
           <div className="section-heading-row review-queue-heading">
             <div><span className="section-kicker neutral"><RotateCcw size={14} /> Fila por prazo</span><h2>O que revisar agora</h2></div>
-            <div className="segmented-control" aria-label="Filtrar revisões">{filters.map((item) => <button className={filter === item.value ? "active" : ""} key={item.value} type="button" onClick={() => setFilter(item.value)} aria-pressed={filter === item.value}>{item.label}</button>)}</div>
+            <div className="segmented-control" role="group" aria-label="Filtrar revisões">{filters.map((item) => <button className={filter === item.value ? "active" : ""} key={item.value} type="button" onClick={() => setFilter(item.value)} aria-pressed={filter === item.value}>{item.label}</button>)}</div>
           </div>
 
           <div className="review-queue">
@@ -122,8 +140,8 @@ export function ReviewsView() {
                   <div className="review-card-symbol" style={{ color: review.color, background: review.softColor }}><RotateCcw size={21} /></div>
                   <div className="review-card-copy"><div className="review-card-topline"><span className={`due-badge ${bucket.className}`}>{bucket.label} · {review.dueLabel}</span><small>{review.intervalLabel}</small></div><strong>{review.topic}</strong><span>{review.subject}</span></div>
                   <div className="review-card-actions">
-                    <button className="button button-soft review-complete-button" type="button" onClick={() => openComplete(review)}><Check size={16} /> Concluir</button>
-                    <details className="action-menu"><summary className="icon-button subtle" aria-label={`Mais ações para ${review.topic}`}><MoreHorizontal size={17} /></summary><div><button type="button" onClick={() => { setRescheduleTarget(review); setRescheduleDate(tomorrowLocal()); setRescheduleMinimum(nowLocal()); }}>Reagendar</button><button className="danger-text" type="button" onClick={() => setSkipTarget(review)}>Ignorar revisão</button></div></details>
+                    <button className="button button-soft review-complete-button" type="button" onClick={() => openComplete(review)} disabled={timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual antes de registrar uma revisão" : undefined} aria-label={`Concluir revisão de ${review.topic}`}><Check size={16} /> Concluir</button>
+                    <details className="action-menu"><summary className="icon-button subtle" aria-label={`Mais ações para ${review.topic}`}><MoreHorizontal size={17} /></summary><div><button type="button" onClick={() => { setFeedback(null); setRescheduleTarget(review); setRescheduleDate(tomorrowLocal()); setRescheduleMinimum(nowLocal()); }}>Reagendar</button><button className="danger-text" type="button" onClick={() => { setFeedback(null); setSkipTarget(review); }}>Ignorar revisão</button></div></details>
                   </div>
                 </article>
               );
@@ -140,19 +158,20 @@ export function ReviewsView() {
         </aside>
       </div>
 
-      <Modal open={completeTarget !== null} onClose={() => setCompleteTarget(null)} title="Como foi esta revisão?" description={completeTarget ? `${completeTarget.topic} · ${completeTarget.subject}` : undefined}>
+      <Modal open={completeTarget !== null} onClose={closeComplete} title="Como foi esta revisão?" description={completeTarget ? `${completeTarget.topic} · ${completeTarget.subject}` : undefined}>
         <form className="workspace-form" onSubmit={complete}>
+          <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
           <fieldset className="rating-fieldset"><legend>Qualidade da lembrança</legend><div>{([{"value":"difficult","label":"Difícil","copy":"Encurta o próximo intervalo"},{"value":"normal","label":"Normal","copy":"Mantém o ciclo"},{"value":"easy","label":"Fácil","copy":"Amplia o próximo intervalo"}] as const).map((option) => <label className={rating === option.value ? "selected" : ""} key={option.value}><input type="radio" name="rating" value={option.value} checked={rating === option.value} onChange={() => setRating(option.value)} /><span><strong>{option.label}</strong><small>{option.copy}</small></span></label>)}</div></fieldset>
-          <label className="field"><span>Tempo usado</span><div className="input-with-suffix"><input type="number" min={1} max={1440} step={5} value={duration} onChange={(event) => setDuration(Number(event.target.value))} required /><span>min</span></div><small>Será registrado como uma sessão de revisão.</small></label>
-          <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setCompleteTarget(null)}>Cancelar</button><button className="button button-primary" type="submit" disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Concluir revisão</button></div>
+          <label className="field"><span>Tempo usado</span><div className="input-with-suffix"><input type="number" min={1} max={1440} step={1} value={duration} onChange={(event) => setDuration(Number(event.target.value))} required /><span>min</span></div><small>Será registrado como uma sessão de revisão.</small></label>
+          <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeComplete}>Cancelar</button><button className="button button-primary" type="submit" disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />} Concluir revisão</button></div>
         </form>
       </Modal>
 
-      <Modal open={rescheduleTarget !== null} onClose={() => setRescheduleTarget(null)} title="Reagendar revisão" description="A ocorrência atual será encerrada e uma nova será criada na mesma cadeia." size="small">
-        <form className="workspace-form" onSubmit={reschedule}><label className="field"><span>Nova data e hora</span><input type="datetime-local" value={rescheduleDate} min={rescheduleMinimum} onChange={(event) => setRescheduleDate(event.target.value)} required /></label><div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setRescheduleTarget(null)}>Cancelar</button><button className="button button-primary" type="submit" disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <CalendarClock size={16} />} Reagendar</button></div></form>
+      <Modal open={rescheduleTarget !== null} onClose={closeReschedule} title="Reagendar revisão" description="A ocorrência atual será encerrada e uma nova será criada na mesma cadeia." size="small">
+        <form className="workspace-form" onSubmit={reschedule}><ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} /><label className="field"><span>Nova data e hora</span><input type="datetime-local" value={rescheduleDate} min={rescheduleMinimum} onChange={(event) => setRescheduleDate(event.target.value)} required /></label><div className="form-actions"><button className="button button-ghost" type="button" onClick={closeReschedule}>Cancelar</button><button className="button button-primary" type="submit" disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <CalendarClock size={16} />} Reagendar</button></div></form>
       </Modal>
 
-      <Modal open={skipTarget !== null} onClose={() => setSkipTarget(null)} title="Ignorar esta revisão?" description="Ela não gerará a próxima etapa." size="small"><div className="confirm-copy"><strong>{skipTarget?.topic}</strong><p>A decisão fica registrada, mas não conta como revisão concluída.</p></div><div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setSkipTarget(null)}>Cancelar</button><button className="button button-danger" type="button" onClick={skip} disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Ignorar</button></div></Modal>
+      <Modal open={skipTarget !== null} onClose={closeSkip} title="Ignorar esta revisão?" description="Ela não gerará a próxima etapa." size="small"><ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} /><div className="confirm-copy"><strong>{skipTarget?.topic}</strong><p>A decisão fica registrada, mas não conta como revisão concluída.</p></div><div className="form-actions"><button className="button button-ghost" type="button" onClick={closeSkip}>Cancelar</button><button className="button button-danger" type="button" onClick={skip} disabled={actionPending}>{actionPending ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />} Ignorar</button></div></Modal>
     </div>
   );
 }

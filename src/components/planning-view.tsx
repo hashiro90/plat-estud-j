@@ -55,6 +55,11 @@ export function PlanningView() {
   const activePlan = state.plan;
   const timerBusy = state.timer.status !== "idle";
 
+  function closeArchive() {
+    setFeedback(null);
+    setArchiveOpen(false);
+  }
+
   if (!activePlan) {
     const inactivePlans = state.plans.filter((plan) => plan.status !== "archived");
     const archivedPlans = state.plans.filter((plan) => plan.status === "archived");
@@ -101,10 +106,10 @@ export function PlanningView() {
         eyebrow="Seu sistema de estudos"
         title={activePlan.name}
         description="Configure o conteúdo, ajuste sua rotina e gere uma semana que você pode editar por completo."
-        action={<button className="button button-primary" type="button" onClick={() => setCreateOpen(true)} disabled={timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual primeiro" : undefined}><Plus size={17} /> Novo plano</button>}
+        action={<button className="button button-primary" type="button" onClick={() => { setFeedback(null); setCreateOpen(true); }} disabled={timerBusy} title={timerBusy ? "Conclua ou descarte o foco atual primeiro" : undefined}><Plus size={17} /> Novo plano</button>}
       />
 
-      <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
+      {!createOpen && !archiveOpen && <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />}
 
       <section className="plan-identity-strip">
         <div className="plan-identity-main">
@@ -122,7 +127,7 @@ export function PlanningView() {
       <nav className="workspace-tabs" aria-label="Seções do plano">
         {tabs.map((tab) => {
           const Icon = tab.icon;
-          return <button key={tab.value} className={activeTab === tab.value ? "active" : ""} type="button" onClick={() => setActiveTab(tab.value)} aria-current={activeTab === tab.value ? "page" : undefined}><Icon size={17} />{tab.label}</button>;
+          return <button key={tab.value} className={activeTab === tab.value ? "active" : ""} type="button" onClick={() => { setFeedback(null); setActiveTab(tab.value); }} aria-current={activeTab === tab.value ? "page" : undefined}><Icon size={17} />{tab.label}</button>;
         })}
       </nav>
 
@@ -143,8 +148,8 @@ export function PlanningView() {
             {state.plans.some((plan) => plan.status === "archived") && (
               <details className="archived-plans-details"><summary>Planos arquivados ({state.plans.filter((plan) => plan.status === "archived").length})</summary><div>{state.plans.filter((plan) => plan.status === "archived").map((plan) => <button type="button" key={plan.id} disabled={pending || timerBusy} onClick={() => run(() => restorePlanAction(plan.id))}><span>{plan.name}</span><small>Restaurar e ativar</small></button>)}</div></details>
             )}
-            <button className="button button-soft full-width" type="button" onClick={() => setCreateOpen(true)} disabled={timerBusy}><Plus size={16} /> Criar outro plano</button>
-            <button className="archive-plan-link" type="button" onClick={() => setArchiveOpen(true)} disabled={timerBusy}><Archive size={15} /> Arquivar plano ativo</button>
+            <button className="button button-soft full-width" type="button" onClick={() => { setFeedback(null); setCreateOpen(true); }} disabled={timerBusy}><Plus size={16} /> Criar outro plano</button>
+            <button className="archive-plan-link" type="button" onClick={() => { setFeedback(null); setArchiveOpen(true); }} disabled={timerBusy}><Archive size={15} /> Arquivar plano ativo</button>
           </aside>
         </div>
       )}
@@ -157,9 +162,10 @@ export function PlanningView() {
         <PlanCreateForm onCreated={() => { setCreateOpen(false); setActiveTab("content"); }} />
       </Modal>
 
-      <Modal open={archiveOpen} onClose={() => setArchiveOpen(false)} title="Arquivar plano ativo?" description="Nada será apagado do histórico." size="small">
+      <Modal open={archiveOpen} onClose={closeArchive} title="Arquivar plano ativo?" description="Nada será apagado do histórico." size="small">
+        <ActionFeedback result={feedback} onDismiss={() => setFeedback(null)} />
         <div className="confirm-copy"><strong>{activePlan.name}</strong><p>O plano sai da rotina atual. Se houver outro plano disponível, ele será ativado automaticamente.</p></div>
-        <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setArchiveOpen(false)}>Cancelar</button><button className="button button-danger" type="button" disabled={pending || timerBusy} onClick={() => run(() => archivePlanAction(activePlan.id), () => setArchiveOpen(false))}>{pending ? <LoaderCircle className="spin" size={16} /> : <Archive size={16} />} Arquivar</button></div>
+        <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeArchive}>Cancelar</button><button className="button button-danger" type="button" disabled={pending || timerBusy} onClick={() => run(() => archivePlanAction(activePlan.id), () => setArchiveOpen(false))}>{pending ? <LoaderCircle className="spin" size={16} /> : <Archive size={16} />} Arquivar</button></div>
       </Modal>
     </div>
   );

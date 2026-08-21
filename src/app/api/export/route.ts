@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     const subjectNames = new Map((subjects.data ?? []).map((subject) => [subject.id, subject.name]));
     const topicNames = new Map((topics.data ?? []).map((topic) => [topic.id, topic.name]));
     const headers = ["id", "inicio", "duracao_minutos", "plano_id", "materia", "topico", "atividade", "origem", "paginas", "questoes", "acertos", "observacoes"];
-    const rows = (sessions.data ?? []).map((session) => [
+    const rows = (sessions.data ?? []).filter((session) => session.status === "completed").map((session) => [
       session.id,
       session.started_at,
       Math.round(session.duration_seconds / 60),

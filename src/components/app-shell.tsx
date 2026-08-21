@@ -83,16 +83,16 @@ export function AppShell({ children, user }: AppShellProps) {
               <span>{syncStatus === "saving" ? "Salvando…" : syncStatus === "error" ? "Tentar novamente" : "Dados privados"}</span>
             </div>
           </div>
-          <form action={logoutAction}>
-            <button className="profile-row profile-button" type="submit" title="Sair da conta">
-              <span className="avatar">{initials(user.displayName)}</span>
-              <span className="profile-copy">
-                <strong>{user.displayName}</strong>
-                <span>{user.email || "Conta convidada"}</span>
-              </span>
-              <LogOut size={15} />
-            </button>
-          </form>
+          <div className="profile-row">
+            <span className="avatar" aria-hidden="true">{initials(user.displayName)}</span>
+            <span className="profile-copy">
+              <strong>{user.displayName}</strong>
+              <span>{user.email || "Conta convidada"}</span>
+            </span>
+            <form action={logoutAction}>
+              <button className="icon-button profile-logout" type="submit" aria-label={`Sair da conta de ${user.email || user.displayName}`} title="Sair da conta"><LogOut size={16} /></button>
+            </form>
+          </div>
         </div>
       </aside>
 

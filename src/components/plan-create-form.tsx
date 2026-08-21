@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { createPlanAction } from "@/app/(app)/study-actions";
 import { ActionFeedback } from "@/components/action-feedback";
 import { useActionFeedback } from "@/hooks/use-action-feedback";
+import { parseReviewIntervals } from "@/lib/review-intervals";
 
 const dayOrder = [1, 2, 3, 4, 5, 6, 0];
 const dayLabels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -21,6 +22,7 @@ export function PlanCreateForm({ onCreated }: { onCreated?: () => void }) {
   const { pending, feedback, setFeedback, run } = useActionFeedback();
 
   const totalAvailability = availability.reduce((sum, value) => sum + value, 0);
+  const intervalValidation = parseReviewIntervals(reviewIntervals);
 
   function updateDay(day: number, value: number) {
     setAvailability((current) => current.map((minutes, index) => index === day ? Math.max(0, value || 0) : minutes));
@@ -28,10 +30,10 @@ export function PlanCreateForm({ onCreated }: { onCreated?: () => void }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const intervals = reviewIntervals
-      .split(/[;,\s]+/)
-      .filter(Boolean)
-      .map(Number);
+    if (intervalValidation.error) {
+      setFeedback({ ok: false, message: intervalValidation.error });
+      return;
+    }
     run(
       () => createPlanAction({
         name,
@@ -40,7 +42,7 @@ export function PlanCreateForm({ onCreated }: { onCreated?: () => void }) {
         weeklyGoalMinutes,
         planningMode,
         availabilityMinutes: availability,
-        reviewIntervals: intervals,
+        reviewIntervals: intervalValidation.values,
       }),
       () => onCreated?.(),
     );
@@ -75,7 +77,7 @@ export function PlanCreateForm({ onCreated }: { onCreated?: () => void }) {
         </label>
         <label className="field">
           <span>Meta semanal</span>
-          <div className="input-with-suffix"><input type="number" min={25} max={10080} step={15} value={weeklyGoalMinutes} onChange={(event) => setWeeklyGoalMinutes(Number(event.target.value))} required /><span>min</span></div>
+          <div className="input-with-suffix"><input type="number" min={25} max={10080} step={5} value={weeklyGoalMinutes} onChange={(event) => setWeeklyGoalMinutes(Number(event.target.value))} required /><span>min</span></div>
         </label>
         <label className="field">
           <span>Organização</span>
@@ -111,12 +113,13 @@ export function PlanCreateForm({ onCreated }: { onCreated?: () => void }) {
       </div>
       <label className="field">
         <span>Intervalos em dias</span>
-        <input value={reviewIntervals} onChange={(event) => setReviewIntervals(event.target.value)} placeholder="1, 7, 30" required />
-        <small>Separe os dias por vírgula, em ordem crescente.</small>
+        <input value={reviewIntervals} onChange={(event) => { setReviewIntervals(event.target.value); setFeedback(null); }} placeholder="1, 7, 30" aria-invalid={Boolean(intervalValidation.error)} aria-describedby={`plan-create-review-interval-help${intervalValidation.error ? " plan-create-review-interval-error" : ""}`} required />
+        <small id="plan-create-review-interval-help">Separe os dias por vírgula, em ordem crescente.</small>
+        {intervalValidation.error && <small className="field-error-text" id="plan-create-review-interval-error">{intervalValidation.error}</small>}
       </label>
 
       <div className="form-actions sticky-actions">
-        <button className="button button-primary" type="submit" disabled={pending}>
+        <button className="button button-primary" type="submit" disabled={pending || Boolean(intervalValidation.error)} title={intervalValidation.error ?? undefined}>
           {pending ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}
           {pending ? "Criando plano…" : "Criar plano e adicionar matérias"}
         </button>

@@ -79,7 +79,10 @@ export function StudyProvider({
   const timerStoreRef = useRef(new LocalTimerDraftStore());
   const [state, setState] = useState<StudyState>(initialState);
   const [hydrated, setHydrated] = useState(false);
-  const [clock, setClock] = useState(() => Date.now());
+  // Use serialized timer data for the server and the first browser render so
+  // hydration cannot disagree by a few seconds. The real clock starts after
+  // hydration below.
+  const [clock, setClock] = useState(() => initialState.timer.startedAt ?? 0);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("saved");
   const [syncMessage, setSyncMessage] = useState("Dados salvos na nuvem");
   const [, startTransition] = useTransition();
@@ -94,6 +97,7 @@ export function StudyProvider({
     const taskStillExists = !draft.taskId || initialState.tasks.some((task) => task.id === draft.taskId);
     if (!taskStillExists) timerStoreRef.current.clear();
     setState((current) => ({ ...current, timer: taskStillExists ? draft : initialState.timer }));
+    setClock(Date.now());
     setHydrated(true);
   }, [initialState.tasks, initialState.timer]);
 

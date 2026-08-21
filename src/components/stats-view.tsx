@@ -30,7 +30,7 @@ export function StatsView() {
   const { state } = useStudy();
   const [period, setPeriod] = useState<Period>("7");
   const periodDays = Number(period);
-  const today = state.week.find((day) => day.isToday)?.date ?? new Date().toISOString().slice(0, 10);
+  const today = state.week.find((day) => day.isToday)?.date ?? state.week.at(-1)?.date ?? "1970-01-01";
   const currentStart = moveDate(today, -(periodDays - 1));
   const previousStart = moveDate(currentStart, -periodDays);
 
@@ -75,7 +75,7 @@ export function StatsView() {
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Seu progresso" title="Estatísticas" description="Indicadores calculados somente com sessões registradas neste plano." action={<div className="segmented-control period-control" aria-label="Período das estatísticas">{(["7", "30", "90"] as Period[]).map((value) => <button className={period === value ? "active" : ""} key={value} type="button" onClick={() => setPeriod(value)} aria-pressed={period === value}>{value} dias</button>)}</div>} />
+      <PageHeader eyebrow="Seu progresso" title="Estatísticas" description="Indicadores calculados somente com sessões registradas neste plano." action={<div className="segmented-control period-control" role="group" aria-label="Período das estatísticas">{(["7", "30", "90"] as Period[]).map((value) => <button className={period === value ? "active" : ""} key={value} type="button" onClick={() => setPeriod(value)} aria-pressed={period === value}>{value} dias</button>)}</div>} />
 
       <section className="metric-grid">
         <article className="metric-card featured"><div><span>Tempo de estudo</span><Clock3 size={20} /></div><strong>{formatMinutes(currentMinutes)}</strong><p><span className={changePercent !== null && changePercent < 0 ? "negative-trend" : ""}><TrendIcon size={14} /> {changePercent === null ? "sem período anterior" : `${Math.abs(changePercent)}%`}</span>{changePercent !== null && " vs. período anterior"}</p></article>
@@ -87,7 +87,7 @@ export function StatsView() {
       <div className="stats-main-grid">
         <section className="content-card rhythm-card">
           <div className="section-heading-row"><div><span className="section-kicker neutral"><BarChart3 size={14} /> Ritmo no período</span><h2>{periodDays === 7 ? "Minutos por dia" : periodDays === 30 ? "Blocos de 3 dias" : "Minutos por semana"}</h2></div><span className="trend-badge honest-trend"><TrendIcon size={14} />{changePercent === null ? "Primeiro período" : changePercent === 0 ? "Estável" : changePercent > 0 ? "Acima do anterior" : "Abaixo do anterior"}</span></div>
-          <div className="rhythm-chart" aria-label="Gráfico de minutos estudados no período">
+          <div className="rhythm-chart" role="img" aria-label={`Minutos estudados no período: ${buckets.map((bucket) => `${bucket.label}, ${bucket.minutes} minutos`).join("; ")}`}>
             <div className="chart-y-axis"><span>{maxBucket}m</span><span>{Math.round(maxBucket * .66)}m</span><span>{Math.round(maxBucket * .33)}m</span><span>0</span></div>
             <div className="chart-plot"><div className="chart-grid-lines"><i /><i /><i /><i /></div><div className="chart-bars">{buckets.map((bucket) => <div className="rhythm-column" key={bucket.key}><span className="bar-value">{bucket.minutes ? `${bucket.minutes}m` : ""}</span><div className="rhythm-track"><i style={{ height: `${(bucket.minutes / maxBucket) * 100}%` }} /></div><small>{bucket.label}</small></div>)}</div></div>
           </div>
@@ -95,7 +95,7 @@ export function StatsView() {
 
         <aside className="best-day-card">
           <span className="explainer-icon"><Sparkles size={21} /></span><small>Destaque do período</small>
-          {bestEntry ? <><h2>{new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "short" }).format(new Date(`${bestEntry[0]}T12:00:00Z`))}.</h2><strong>{formatMinutes(Math.round(bestEntry[1]))}</strong><p>Foi o dia com mais tempo líquido registrado no período selecionado.</p><div className="best-day-foot"><span>Sessões no dia</span><strong>{currentSessions.filter((session) => session.date === bestEntry[0]).length}</strong></div></> : <><h2>Sem destaque ainda.</h2><p>Registre seu primeiro estudo neste período para preencher este cartão.</p></>}
+          {bestEntry ? <><h2>{new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "short" }).format(new Date(`${bestEntry[0]}T12:00:00Z`))}</h2><strong>{formatMinutes(Math.round(bestEntry[1]))}</strong><p>Foi o dia com mais tempo líquido registrado no período selecionado.</p><div className="best-day-foot"><span>Sessões no dia</span><strong>{currentSessions.filter((session) => session.date === bestEntry[0]).length}</strong></div></> : <><h2>Sem destaque ainda.</h2><p>Registre seu primeiro estudo neste período para preencher este cartão.</p></>}
         </aside>
       </div>
 

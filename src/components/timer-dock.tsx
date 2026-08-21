@@ -19,6 +19,7 @@ export function TimerDock() {
     syncStatus,
   } = useStudy();
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [resumeAfterDiscard, setResumeAfterDiscard] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [resumeAfterClose, setResumeAfterClose] = useState(false);
   const [notes, setNotes] = useState("");
@@ -38,6 +39,19 @@ export function TimerDock() {
     setFormError("");
     if (running) pauseTimer();
     setCompleteOpen(true);
+  }
+
+  function openDiscard() {
+    setResumeAfterDiscard(running);
+    if (running) pauseTimer();
+    setDiscardOpen(true);
+  }
+
+  function closeDiscard() {
+    if (syncStatus === "saving") return;
+    setDiscardOpen(false);
+    if (resumeAfterDiscard) resumeTimer();
+    setResumeAfterDiscard(false);
   }
 
   function closeCompletion() {
@@ -68,13 +82,13 @@ export function TimerDock() {
 
   return (
     <>
-    <section className="timer-dock" aria-label="Cronômetro em andamento">
+    <section className="timer-dock" aria-label={running ? "Cronômetro em andamento" : "Cronômetro pausado"}>
       <div className="timer-pulse" aria-hidden="true" />
       <div className="timer-dock-copy">
-        <span>Foco em andamento</span>
+        <span>{running ? "Foco em andamento" : "Foco pausado"}</span>
         <strong>{activeTask.subject}</strong>
       </div>
-      <time className="timer-dock-time">{formatTimer(elapsedSeconds)}</time>
+      <time className="timer-dock-time" dateTime={`PT${elapsedSeconds}S`}>{formatTimer(elapsedSeconds)}</time>
       <div className="timer-dock-actions">
         <button
           className="icon-button timer-control"
@@ -89,7 +103,7 @@ export function TimerDock() {
           {syncStatus === "saving" ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}
           {syncStatus === "saving" ? "Salvando…" : "Concluir"}
         </button>
-        <button className="icon-button timer-control timer-discard" type="button" onClick={() => setDiscardOpen(true)} disabled={syncStatus === "saving"} aria-label="Descartar cronômetro"><X size={18} /></button>
+        <button className="icon-button timer-control timer-discard" type="button" onClick={openDiscard} disabled={syncStatus === "saving"} aria-label="Descartar cronômetro"><X size={18} /></button>
       </div>
     </section>
     <Modal open={completeOpen} onClose={closeCompletion} title="Concluir este estudo" description="Revise o tempo e acrescente detalhes opcionais ao histórico." size="medium">
@@ -136,9 +150,9 @@ export function TimerDock() {
         </div>
       </form>
     </Modal>
-    <Modal open={discardOpen} onClose={() => setDiscardOpen(false)} title="Descartar este cronômetro?" description="O tempo atual não será registrado." size="small">
+    <Modal open={discardOpen} onClose={closeDiscard} title="Descartar este cronômetro?" description="O tempo atual não será registrado." size="small">
       <div className="confirm-copy"><strong>{activeTask.subject} · {activeTask.topic}</strong><p>{formatTimer(elapsedSeconds)} serão descartados e a tarefa continuará pendente.</p></div>
-      <div className="form-actions"><button className="button button-ghost" type="button" onClick={() => setDiscardOpen(false)}>Continuar estudando</button><button className="button button-danger" type="button" onClick={() => { cancelTimer(); setDiscardOpen(false); }}><Trash2 size={16} /> Descartar</button></div>
+      <div className="form-actions"><button className="button button-ghost" type="button" onClick={closeDiscard} disabled={syncStatus === "saving"}>Continuar estudando</button><button className="button button-danger" type="button" onClick={() => { cancelTimer(); setDiscardOpen(false); setResumeAfterDiscard(false); }} disabled={syncStatus === "saving"}><Trash2 size={16} /> Descartar</button></div>
     </Modal>
     </>
   );
