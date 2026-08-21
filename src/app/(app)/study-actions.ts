@@ -7,6 +7,7 @@ import { requireAuthIdentity } from "@/lib/auth/session";
 import { loadHistoryPage } from "@/lib/study-data";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { HistoryCursor, HistoryFilters, HistoryPageData } from "@/lib/types";
+import type { WeekPlacement } from "@/lib/week-board";
 
 const objectiveTypes = ["competition", "university", "certification", "residency", "other"] as const;
 const planningModes = ["weekly", "cycle"] as const;
@@ -95,6 +96,11 @@ function friendlyMessage(error: unknown, fallback: string) {
     ["Active timer not found", "Este cronômetro já foi encerrado em outro lugar. Atualize a página."],
     ["Open timer segment not found", "O segmento ativo do cronômetro não foi encontrado. Atualize a página."],
     ["Timer exceeds the 24 hour limit", "O cronômetro atingiu o limite de 24 horas."],
+    ["Finish active timer before reordering week", "Conclua ou descarte o foco atual antes de reorganizar a semana."],
+    ["Week placements do not match pending tasks", "A agenda mudou em outra aba. Atualize a página e tente novamente."],
+    ["Week placements changed during reorder", "A agenda mudou durante a organização. Atualize a página e tente novamente."],
+    ["Invalid week placements", "A nova ordem da semana é inválida. Atualize a página e tente novamente."],
+    ["Invalid week reorder request", "Não foi possível identificar a semana que será reorganizada."],
     ["duplicate key value", "Já existe um item igual ou esta ação já foi concluída."],
   ];
   return translations.find(([source]) => raw.includes(source))?.[1] ?? raw ?? fallback;
@@ -575,6 +581,59 @@ export async function generateWeekAction(planId: string): Promise<ActionResult> 
     return success("Semana gerada com sua disponibilidade atual.");
   } catch (error) {
     return failure(error, "Não foi possível gerar a semana.");
+  }
+}
+
+export async function reorderStudyWeekAction(input: {
+  planId: string;
+  weekStart: string;
+  placements: WeekPlacement[];
+}): Promise<ActionResult<{ updated: number }>> {
+  await requireAuthIdentity();
+  try {
+    const planId = numericId(input.planId, "Plano");
+    const weekStart = isoDate(input.weekStart, "Início da semana");
+    if (!weekStart) throw new Error("Início da semana inválido.");
+    if (!Array.isArray(input.placements) || input.placements.length > 300) {
+      throw new Error("A semana aceita até 300 blocos por reorganização.");
+    }
+
+    const weekEndDate = new Date(`${weekStart}T12:00:00Z`);
+    weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);
+    const weekEnd = weekEndDate.toISOString().slice(0, 10);
+    const taskIds = new Set<number>();
+    const dayPositions = new Map<string, number[]>();
+    const placements = input.placements.map((placement) => {
+      const taskId = numericId(placement.taskId, "Tarefa");
+      const scheduledDate = isoDate(placement.scheduledDate, "Data do bloco");
+      const position = integer(placement.position, 0, 299, "Posição do bloco");
+      if (!scheduledDate || scheduledDate < weekStart || scheduledDate > weekEnd) {
+        throw new Error("A data do bloco precisa pertencer à semana aberta.");
+      }
+      if (taskIds.has(taskId)) throw new Error("A nova ordem contém uma tarefa repetida.");
+      taskIds.add(taskId);
+      dayPositions.set(scheduledDate, [...(dayPositions.get(scheduledDate) ?? []), position]);
+      return { task_id: taskId, scheduled_date: scheduledDate, position };
+    });
+
+    for (const positions of dayPositions.values()) {
+      positions.sort((left, right) => left - right);
+      if (positions.some((position, index) => position !== index)) {
+        throw new Error("As posições dos blocos precisam ser contínuas em cada dia.");
+      }
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.rpc("reorder_study_week", {
+      p_plan_id: planId,
+      p_week_start: weekStart,
+      p_placements: placements,
+    });
+    check(error, "Não foi possível reorganizar a semana");
+    refreshWorkspace();
+    return success("Nova ordem salva na agenda.", { updated: data ?? 0 });
+  } catch (error) {
+    return { ...failure(error, "Não foi possível reorganizar a semana."), data: undefined };
   }
 }
 

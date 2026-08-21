@@ -1,6 +1,6 @@
 begin;
 
-select plan(89);
+select plan(97);
 
 select is(
   (
@@ -60,6 +60,16 @@ select ok(
 select ok(
   to_regclass('public.study_tasks_review_occurrence_plan_user_fk_idx') is not null,
   'The composite review-task integrity foreign key has a covering index'
+);
+
+select ok(
+  has_function_privilege('authenticated', 'public.reorder_study_week(bigint,date,jsonb)', 'EXECUTE'),
+  'Authenticated users can call the atomic week reorder RPC'
+);
+
+select ok(
+  not has_function_privilege('anon', 'public.reorder_study_week(bigint,date,jsonb)', 'EXECUTE'),
+  'Anonymous users cannot call the week reorder RPC'
 );
 
 insert into auth.users (
@@ -213,6 +223,91 @@ select is(
 
 select is((select count(*)::integer from public.planning_versions), 2, 'Regeneration creates a second planning version');
 
+create temporary table week_reorder_expected as
+select
+  task.id,
+  (row_number() over (order by task.scheduled_for desc, task.id desc) - 1)::integer as position
+from public.study_tasks as task
+where task.plan_id = (select id from public.study_plans where status = 'active')
+  and task.status = 'pending'
+  and private.atlas_local_date(task.scheduled_for, 'America/Sao_Paulo') between
+    private.atlas_week_start(
+      private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+      1::smallint
+    )
+    and private.atlas_week_start(
+      private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+      1::smallint
+    ) + 6;
+
+select is(
+  public.reorder_study_week(
+    (select id from public.study_plans where status = 'active'),
+    private.atlas_week_start(
+      private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+      1::smallint
+    ),
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'task_id', expected.id,
+          'scheduled_date', (
+            private.atlas_week_start(
+              private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+              1::smallint
+            ) + 6
+          )::text,
+          'position', expected.position
+        )
+        order by expected.position
+      )
+      from week_reorder_expected as expected
+    )
+  ),
+  (select count(*)::integer from week_reorder_expected),
+  'Week reorder updates every pending card in one transaction'
+);
+
+select is(
+  (
+    select count(*)::integer
+      from public.study_tasks as task
+     where task.id in (select id from week_reorder_expected)
+       and private.atlas_local_date(task.scheduled_for, 'America/Sao_Paulo') =
+         private.atlas_week_start(
+           private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+           1::smallint
+         ) + 6
+  ),
+  (select count(*)::integer from week_reorder_expected),
+  'Cards can move together to another day in the open week'
+);
+
+select is(
+  (
+    select array_agg(task.id order by task.scheduled_for, task.id)
+      from public.study_tasks as task
+     where task.id in (select id from week_reorder_expected)
+  ),
+  (select array_agg(expected.id order by expected.position) from week_reorder_expected as expected),
+  'Persisted timestamps retain the submitted card order'
+);
+
+select throws_ok(
+  $$
+    select public.reorder_study_week(
+      (select id from public.study_plans where status = 'active'),
+      private.atlas_week_start(
+        private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+        1::smallint
+      ),
+      '[]'::jsonb
+    )
+  $$,
+  '40001', null,
+  'Week reorder rejects a stale or incomplete card set'
+);
+
 select lives_ok(
   $$
     select public.record_manual_session(
@@ -337,6 +432,21 @@ select lives_ok(
 
 select is((select count(*)::integer from public.study_sessions where status = 'running'), 1, 'Only one running session exists');
 select is((select count(*)::integer from public.study_session_segments where ended_at is null), 1, 'Starting creates one open active segment');
+
+select throws_ok(
+  $$
+    select public.reorder_study_week(
+      (select id from public.study_plans where status = 'active'),
+      private.atlas_week_start(
+        private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+        1::smallint
+      ),
+      '[]'::jsonb
+    )
+  $$,
+  '55000', null,
+  'Week reorder is paused while a focus timer is open'
+);
 
 select throws_ok(
   $$
@@ -514,6 +624,9 @@ select is(
   'Cycle mode follows the configured subject order repeatedly'
 );
 
+create temporary table owner_a_plan_snapshot as
+select id from public.study_plans where name = 'Plano A';
+
 reset role;
 set local role authenticated;
 select set_config(
@@ -534,6 +647,21 @@ select lives_ok(
 
 select is((select count(*)::integer from public.study_plans), 1, 'Owner B sees only its own plan');
 select is((select count(*)::integer from public.list_study_history()), 0, 'Owner B cannot list owner A history');
+
+select throws_ok(
+  $$
+    select public.reorder_study_week(
+      (select id from owner_a_plan_snapshot),
+      private.atlas_week_start(
+        private.atlas_local_date(clock_timestamp(), 'America/Sao_Paulo'),
+        1::smallint
+      ),
+      '[]'::jsonb
+    )
+  $$,
+  'P0002', null,
+  'Owner B cannot reorder cards from owner A plan'
+);
 
 select throws_ok(
   $$

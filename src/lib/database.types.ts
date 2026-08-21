@@ -787,6 +787,14 @@ export type Database = {
         }
         Returns: number
       }
+      reorder_study_week: {
+        Args: {
+          p_placements: Json
+          p_plan_id: number
+          p_week_start: string
+        }
+        Returns: number
+      }
       pause_task_timer: { Args: { p_session_id: number }; Returns: number }
       reorganize_study_week: { Args: never; Returns: number }
       resume_task_timer: { Args: { p_session_id: number }; Returns: number }

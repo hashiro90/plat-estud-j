@@ -156,7 +156,7 @@ export function PlanningView() {
 
       {activeTab === "content" && <SubjectsEditor key={activePlan.id} planId={activePlan.id} subjects={state.subjects} topics={state.topics} archivedSubjects={state.archivedSubjects} archivedTopics={state.archivedTopics} />}
       {activeTab === "routine" && <RoutineEditor key={activePlan.id} planId={activePlan.id} availability={state.availability} weeklyGoalMinutes={activePlan.weeklyGoalMinutes} reviewIntervals={state.reviewIntervals} />}
-      {activeTab === "week" && <WeekEditor key={activePlan.id} planId={activePlan.id} subjects={state.subjects} topics={state.topics} tasks={state.tasks} week={state.week} explanation={state.planningExplanation} timezone={state.timezone} />}
+      {activeTab === "week" && <WeekEditor key={activePlan.id} planId={activePlan.id} subjects={state.subjects} topics={state.topics} tasks={state.tasks} week={state.week} explanation={state.planningExplanation} timezone={state.timezone} reorderDisabled={timerBusy} />}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Criar outro plano" description="O novo plano ficará ativo; seus dados atuais permanecem guardados." size="large">
         <PlanCreateForm onCreated={() => { setCreateOpen(false); setActiveTab("content"); }} />
