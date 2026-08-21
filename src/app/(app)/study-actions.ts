@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 
 import type { ActionResult } from "@/lib/action-result";
 import { requireAuthIdentity } from "@/lib/auth/session";
+import { loadHistoryPage } from "@/lib/study-data";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { HistoryCursor, HistoryFilters, HistoryPageData } from "@/lib/types";
 
 const objectiveTypes = ["competition", "university", "certification", "residency", "other"] as const;
 const planningModes = ["weekly", "cycle"] as const;
@@ -89,6 +91,10 @@ function friendlyMessage(error: unknown, fallback: string) {
     ["Pending review not found", "Esta revisão já foi atualizada."],
     ["Task is not pending", "Esta tarefa já foi concluída ou descartada."],
     ["Complete review from review queue", "Conclua este bloco pela fila de revisões."],
+    ["study_sessions_one_open_per_user_idx", "Já existe um cronômetro ativo nesta conta. Atualize a página para retomá-lo."],
+    ["Active timer not found", "Este cronômetro já foi encerrado em outro lugar. Atualize a página."],
+    ["Open timer segment not found", "O segmento ativo do cronômetro não foi encontrado. Atualize a página."],
+    ["Timer exceeds the 24 hour limit", "O cronômetro atingiu o limite de 24 horas."],
     ["duplicate key value", "Já existe um item igual ou esta ação já foi concluída."],
   ];
   return translations.find(([source]) => raw.includes(source))?.[1] ?? raw ?? fallback;
@@ -104,6 +110,18 @@ function failure(error: unknown, fallback: string): ActionResult {
 
 function refreshWorkspace() {
   revalidatePath("/", "layout");
+}
+
+export async function loadHistoryPageAction(
+  filters: HistoryFilters,
+  cursor: HistoryCursor | null = null,
+): Promise<ActionResult<HistoryPageData>> {
+  try {
+    const page = await loadHistoryPage(filters, cursor);
+    return success("Histórico atualizado.", page);
+  } catch (error) {
+    return { ...failure(error, "Não foi possível carregar o histórico."), data: undefined };
+  }
 }
 
 export async function createPlanAction(input: {
@@ -698,14 +716,123 @@ export async function setTaskCompletedAction(taskId: string, completed: boolean)
   }
 }
 
-export async function recordTaskSessionAction(taskId: string, durationSeconds: number): Promise<ActionResult> {
+export async function startTaskTimerAction(taskId: string): Promise<ActionResult<{ id: string }>> {
   await requireAuthIdentity();
   try {
-    const safeDuration = integer(durationSeconds, 60, 86400, "Duração");
     const supabase = await createServerSupabaseClient();
-    const { error } = await supabase.rpc("record_task_session", {
+    const { data, error } = await supabase.rpc("start_task_timer", {
       p_task_id: numericId(taskId, "Tarefa"),
+    });
+    check(error, "Não foi possível iniciar o cronômetro");
+    if (data === null) throw new Error("O cronômetro não retornou um identificador.");
+    refreshWorkspace();
+    return success("Cronômetro iniciado e protegido na nuvem.", { id: String(data) });
+  } catch (error) {
+    return { ...failure(error, "Não foi possível iniciar o cronômetro."), data: undefined };
+  }
+}
+
+export async function pauseTaskTimerAction(sessionId: string): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("pause_task_timer", {
+      p_session_id: numericId(sessionId, "Cronômetro"),
+    });
+    check(error, "Não foi possível pausar o cronômetro");
+    refreshWorkspace();
+    return success("Cronômetro pausado; o intervalo não contará como estudo.");
+  } catch (error) {
+    return failure(error, "Não foi possível pausar o cronômetro.");
+  }
+}
+
+export async function resumeTaskTimerAction(sessionId: string): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("resume_task_timer", {
+      p_session_id: numericId(sessionId, "Cronômetro"),
+    });
+    check(error, "Não foi possível retomar o cronômetro");
+    refreshWorkspace();
+    return success("Cronômetro retomado.");
+  } catch (error) {
+    return failure(error, "Não foi possível retomar o cronômetro.");
+  }
+}
+
+export async function discardTaskTimerAction(sessionId: string): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("discard_task_timer", {
+      p_session_id: numericId(sessionId, "Cronômetro"),
+    });
+    check(error, "Não foi possível descartar o cronômetro");
+    refreshWorkspace();
+    return success("Cronômetro descartado; nenhuma sessão foi contabilizada.");
+  } catch (error) {
+    return failure(error, "Não foi possível descartar o cronômetro.");
+  }
+}
+
+export async function completeActiveTimerAction(input: {
+  sessionId: string;
+  notes?: string;
+  pagesRead?: number | null;
+  questionsTotal?: number | null;
+  questionsCorrect?: number | null;
+  createReview: boolean;
+}): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    const metric = (value: number | null | undefined, label: string) => value === null || value === undefined ? null : integer(value, 0, 1_000_000, label);
+    const total = metric(input.questionsTotal, "Questões");
+    const correct = metric(input.questionsCorrect, "Acertos");
+    if (correct !== null && (total === null || correct > total)) throw new Error("Acertos não podem superar o total de questões.");
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("complete_active_timer_v2", {
+      p_session_id: numericId(input.sessionId, "Cronômetro"),
+      p_notes: optionalText(input.notes, 2000, "Observação") ?? undefined,
+      p_pages_read: metric(input.pagesRead, "Páginas") ?? undefined,
+      p_questions_total: total ?? undefined,
+      p_questions_correct: correct ?? undefined,
+      p_create_review: input.createReview,
+    });
+    check(error, "Não foi possível concluir o cronômetro");
+    refreshWorkspace();
+    return success("Sessão salva e tarefa concluída.");
+  } catch (error) {
+    return failure(error, "Não foi possível concluir o cronômetro.");
+  }
+}
+
+export async function recordTaskSessionAction(input: {
+  taskId: string;
+  durationSeconds: number;
+  notes?: string;
+  pagesRead?: number | null;
+  questionsTotal?: number | null;
+  questionsCorrect?: number | null;
+  createReview: boolean;
+}): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    const safeDuration = integer(input.durationSeconds, 60, 86400, "Duração");
+    const metric = (value: number | null | undefined, label: string) => value === null || value === undefined ? null : integer(value, 0, 1_000_000, label);
+    const total = metric(input.questionsTotal, "Questões");
+    const correct = metric(input.questionsCorrect, "Acertos");
+    if (correct !== null && (total === null || correct > total)) throw new Error("Acertos não podem superar o total de questões.");
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("record_task_session_v2", {
+      p_task_id: numericId(input.taskId, "Tarefa"),
       p_duration_seconds: safeDuration,
+      p_notes: optionalText(input.notes, 2000, "Observação") ?? undefined,
+      p_pages_read: metric(input.pagesRead, "Páginas") ?? undefined,
+      p_questions_total: total ?? undefined,
+      p_questions_correct: correct ?? undefined,
+      p_create_review: input.createReview,
     });
     check(error, "Não foi possível concluir a sessão");
     refreshWorkspace();
@@ -937,5 +1064,21 @@ export async function updateProfileAction(input: {
     return success("Preferências salvas.");
   } catch (error) {
     return failure(error, "Não foi possível atualizar o perfil.");
+  }
+}
+
+export async function deleteAccountAction(confirmation: string): Promise<ActionResult> {
+  await requireAuthIdentity();
+  try {
+    if (confirmation !== "EXCLUIR") throw new Error("Digite EXCLUIR para confirmar a remoção da conta.");
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.functions.invoke("delete-account", {
+      body: { confirmation },
+    });
+    check(error, "Não foi possível excluir a conta");
+    await supabase.auth.signOut({ scope: "local" });
+    return success("Conta e dados excluídos.");
+  } catch (error) {
+    return failure(error, "Não foi possível excluir a conta.");
   }
 }

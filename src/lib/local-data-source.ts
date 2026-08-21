@@ -13,7 +13,15 @@ export class LocalTimerDraftStore implements TimerDraftStore {
     if (typeof window === "undefined") return fallback;
     try {
       const serialized = window.localStorage.getItem(TIMER_KEY);
-      return serialized ? (JSON.parse(serialized) as TimerState) : fallback;
+      if (!serialized) return fallback;
+      const parsed = JSON.parse(serialized) as Partial<TimerState>;
+      return {
+        sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : null,
+        taskId: typeof parsed.taskId === "string" ? parsed.taskId : null,
+        status: parsed.status === "running" || parsed.status === "paused" ? parsed.status : "idle",
+        accumulatedSeconds: typeof parsed.accumulatedSeconds === "number" ? parsed.accumulatedSeconds : 0,
+        startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : null,
+      };
     } catch {
       return fallback;
     }

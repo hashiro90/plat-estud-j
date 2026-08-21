@@ -6,6 +6,9 @@ import type { Json, Tables } from "@/lib/database.types";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   ActivityType,
+  HistoryCatalog,
+  HistoryFilters,
+  HistoryPageData,
   ObjectiveType,
   PlanStatus,
   PlanningExplanation,
@@ -256,7 +259,7 @@ function emptyState(
         isToday: date === today,
       };
     }),
-    timer: { taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
+    timer: { sessionId: null, taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
     lastPlannedAt: null,
     planningExplanation: null,
     timezone,
@@ -307,6 +310,25 @@ export async function loadStudyWorkspace(): Promise<StudyWorkspace> {
   const weekStart = startOfWeek(today, weekStartsOn);
   const historyStart = new Date();
   historyStart.setDate(historyStart.getDate() - 180);
+
+  const activeTimerResult = await supabase
+    .from("study_sessions")
+    .select("id, task_id, status, duration_seconds")
+    .eq("plan_id", plan.id)
+    .eq("source", "timer")
+    .in("status", ["running", "paused"])
+    .maybeSingle();
+  fail("Não foi possível recuperar o cronômetro", activeTimerResult.error);
+
+  const openSegmentResult = activeTimerResult.data?.status === "running"
+    ? await supabase
+        .from("study_session_segments")
+        .select("started_at")
+        .eq("session_id", activeTimerResult.data.id)
+        .is("ended_at", null)
+        .maybeSingle()
+    : { data: null, error: null };
+  fail("Não foi possível recuperar o segmento do cronômetro", openSegmentResult.error);
 
   const [
     subjectsResult,
@@ -543,7 +565,17 @@ export async function loadStudyWorkspace(): Promise<StudyWorkspace> {
     availability,
     reviewIntervals: intervals,
     week,
-    timer: { taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
+    timer: activeTimerResult.data?.task_id
+      ? {
+          sessionId: String(activeTimerResult.data.id),
+          taskId: String(activeTimerResult.data.task_id),
+          status: activeTimerResult.data.status === "running" ? "running" : "paused",
+          accumulatedSeconds: activeTimerResult.data.duration_seconds,
+          startedAt: openSegmentResult.data?.started_at
+            ? Date.parse(openSegmentResult.data.started_at)
+            : null,
+        }
+      : { sessionId: null, taskId: null, status: "idle", accumulatedSeconds: 0, startedAt: null },
     lastPlannedAt: planningVersionResult.data?.generated_at ?? null,
     planningExplanation: planningExplanation(planningVersionResult.data),
     timezone: timeZone,
@@ -551,4 +583,90 @@ export async function loadStudyWorkspace(): Promise<StudyWorkspace> {
   };
 
   return { state, user };
+}
+
+function optionalHistoryId(value: string | null, label: string) {
+  if (value === null) return undefined;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error(`${label} inválido.`);
+  return parsed;
+}
+
+export async function loadHistoryPage(
+  filters: HistoryFilters,
+  cursor: { startedAt: string; id: string } | null = null,
+): Promise<HistoryPageData> {
+  await requireAuthIdentity();
+  if (![7, 30, 90].includes(filters.days)) throw new Error("Período do histórico inválido.");
+  const search = filters.search.trim();
+  if (search.length > 120) throw new Error("A busca deve ter até 120 caracteres.");
+  const cursorId = cursor ? optionalHistoryId(cursor.id, "Cursor") : undefined;
+  if (cursor && Number.isNaN(Date.parse(cursor.startedAt))) throw new Error("Cursor do histórico inválido.");
+
+  const supabase = await createServerSupabaseClient();
+  const [profileResult, historyResult] = await Promise.all([
+    supabase.from("profiles").select("timezone").maybeSingle(),
+    supabase.rpc("list_study_history", {
+      p_days: filters.days,
+      p_plan_id: optionalHistoryId(filters.planId, "Plano"),
+      p_subject_id: optionalHistoryId(filters.subjectId, "Matéria"),
+      p_activity_type: filters.activity ?? undefined,
+      p_search: search || undefined,
+      p_cursor_started_at: cursor?.startedAt,
+      p_cursor_id: cursorId,
+      p_limit: 26,
+    }),
+  ]);
+  fail("Não foi possível carregar o fuso do histórico", profileResult.error);
+  fail("Não foi possível carregar o histórico", historyResult.error);
+
+  const timeZone = profileResult.data?.timezone || "America/Sao_Paulo";
+  const rows = historyResult.data ?? [];
+  const pageRows = rows.slice(0, 25);
+  const sessions = pageRows.map((session) => ({
+    id: String(session.session_id),
+    planId: String(session.plan_id),
+    planName: session.plan_name,
+    subjectId: String(session.subject_id),
+    topicId: session.topic_id ? String(session.topic_id) : null,
+    date: localDateIso(session.started_at, timeZone),
+    startedAt: session.started_at,
+    subject: session.subject_name,
+    topic: session.topic_name,
+    activity: activityType(session.activity_type),
+    durationSeconds: session.duration_seconds,
+    source: session.session_source === "manual" ? ("manual" as const) : ("timer" as const),
+    notes: session.notes ?? undefined,
+    pagesRead: session.pages_read ?? undefined,
+    questionsTotal: session.questions_total ?? undefined,
+    questionsCorrect: session.questions_correct ?? undefined,
+    color: session.subject_color,
+    softColor: session.subject_soft_color,
+  }));
+  const last = pageRows.at(-1);
+  return {
+    sessions,
+    nextCursor: rows.length > 25 && last
+      ? { startedAt: last.started_at, id: String(last.session_id) }
+      : null,
+  };
+}
+
+export async function loadHistoryCatalog(): Promise<HistoryCatalog> {
+  await requireAuthIdentity();
+  const supabase = await createServerSupabaseClient();
+  const [plansResult, subjectsResult] = await Promise.all([
+    supabase.from("study_plans").select("*").order("updated_at", { ascending: false }),
+    supabase.from("plan_subjects").select("id, plan_id, name").order("name"),
+  ]);
+  fail("Não foi possível carregar os planos do histórico", plansResult.error);
+  fail("Não foi possível carregar as matérias do histórico", subjectsResult.error);
+  return {
+    plans: ((plansResult.data ?? []) as PlanRow[]).map(mapPlan),
+    subjects: (subjectsResult.data ?? []).map((subject) => ({
+      id: String(subject.id),
+      planId: String(subject.plan_id),
+      name: subject.name,
+    })),
+  };
 }

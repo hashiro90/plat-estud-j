@@ -1,6 +1,6 @@
 begin;
 
-select plan(66);
+select plan(89);
 
 select is(
   (
@@ -295,25 +295,125 @@ select is((select count(*)::integer from public.study_tasks where task_type = 'r
 
 select lives_ok(
   $$
-    select public.record_task_session(
+    select public.record_task_session_v2(
       (select id from public.study_tasks where status = 'pending' order by scheduled_for limit 1),
-      1500
+      1500,
+      'Leitura concluída com exercícios',
+      12,
+      10,
+      8,
+      false
     )
   $$,
-  'A timed task completion is atomic'
+  'A detailed timed task completion is atomic'
 );
 
 select is((select count(*)::integer from public.study_sessions where task_id is not null), 1, 'Timed completion creates one linked session');
+select is((select notes from public.study_sessions where task_id is not null), 'Leitura concluída com exercícios', 'Timed completion persists notes');
+select is((select pages_read from public.study_sessions where task_id is not null), 12, 'Timed completion persists pages');
+select is((select questions_total from public.study_sessions where task_id is not null), 10, 'Timed completion persists question totals');
+select is((select questions_correct from public.study_sessions where task_id is not null), 8, 'Timed completion persists correct answers');
+select is((select count(*)::integer from public.review_occurrences where source_session_id = (select id from public.study_sessions where task_id is not null)), 0, 'Timed completion respects review opt-out');
 
 select throws_ok(
   $$
-    select public.record_task_session(
+    select public.record_task_session_v2(
       (select task_id from public.study_sessions where task_id is not null limit 1),
       1500
     )
   $$,
   'P0002', null,
   'A completed task cannot create a duplicate timed session'
+);
+
+select lives_ok(
+  $$
+    select public.start_task_timer(
+      (select id from public.study_tasks where status = 'pending' and review_occurrence_id is null order by scheduled_for limit 1)
+    )
+  $$,
+  'A task timer starts with a server-side session'
+);
+
+select is((select count(*)::integer from public.study_sessions where status = 'running'), 1, 'Only one running session exists');
+select is((select count(*)::integer from public.study_session_segments where ended_at is null), 1, 'Starting creates one open active segment');
+
+select throws_ok(
+  $$
+    select public.start_task_timer(
+      (select task_id from public.study_sessions where status = 'running' limit 1)
+    )
+  $$,
+  '23505', null,
+  'A second timer is rejected for the same user'
+);
+
+select lives_ok(
+  $$ select public.pause_task_timer((select id from public.study_sessions where status = 'running' limit 1)) $$,
+  'The active timer can be paused'
+);
+
+select is((select count(*)::integer from public.study_sessions where status = 'paused'), 1, 'Pausing persists session state');
+select is((select count(*)::integer from public.study_session_segments where ended_at is null), 0, 'Pausing closes the active segment');
+
+select lives_ok(
+  $$ select public.resume_task_timer((select id from public.study_sessions where status = 'paused' limit 1)) $$,
+  'The paused timer can be resumed'
+);
+
+select is((select count(*)::integer from public.study_sessions where status = 'running'), 1, 'Resuming persists running state');
+
+update public.study_sessions
+   set started_at = clock_timestamp() - interval '5 minutes'
+ where status = 'running';
+update public.study_session_segments
+   set started_at = clock_timestamp() - interval '5 minutes'
+ where ended_at is null;
+
+select lives_ok(
+  $$
+    select public.complete_active_timer_v2(
+      (select id from public.study_sessions where status = 'running' limit 1),
+      'Sessão segmentada', null, null, null, false
+    )
+  $$,
+  'Completing a server timer is atomic'
+);
+
+select ok((select duration_seconds >= 300 from public.study_sessions where notes = 'Sessão segmentada'), 'Completed duration is calculated from active segments');
+select is((select count(*)::integer from public.study_sessions where status in ('running', 'paused')), 0, 'Completing leaves no active timer');
+
+select lives_ok(
+  $$ select * from public.list_study_history(p_days => 30, p_limit => 26) $$,
+  'History can be listed through the stable server query'
+);
+
+select is((select count(*)::integer from public.list_study_history(p_days => 30, p_limit => 1)), 1, 'History respects its requested page size');
+select is((select count(*)::integer from public.list_study_history(p_days => 30, p_plan_id => (select id from public.study_plans where name = 'Plano B'))), 0, 'History can filter by plan');
+
+select is(
+  (
+    with first_row as (
+      select session_id, started_at
+        from public.list_study_history(p_days => 30, p_limit => 1)
+    )
+    select count(*)::integer
+      from public.list_study_history(
+        p_days => 30,
+        p_cursor_started_at => (select started_at from first_row),
+        p_cursor_id => (select session_id from first_row),
+        p_limit => 26
+      )
+     where session_id = (select session_id from first_row)
+  ),
+  0,
+  'History cursor never repeats the boundary row'
+);
+
+select throws_ok(
+  $$ select * from public.list_study_history(p_days => 365) $$,
+  '22023', null,
+  'History rejects unsupported periods'
 );
 
 select lives_ok(
@@ -433,6 +533,7 @@ select lives_ok(
 );
 
 select is((select count(*)::integer from public.study_plans), 1, 'Owner B sees only its own plan');
+select is((select count(*)::integer from public.list_study_history()), 0, 'Owner B cannot list owner A history');
 
 select throws_ok(
   $$

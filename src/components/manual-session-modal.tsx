@@ -17,12 +17,14 @@ function nowLocalInput() {
 export function ManualSessionModal({
   open,
   onClose,
+  onSaved,
   planId,
   subjects,
   topics,
 }: {
   open: boolean;
   onClose: () => void;
+  onSaved?: () => void;
   planId: string;
   subjects: SubjectPlan[];
   topics: PlanTopic[];
@@ -68,7 +70,10 @@ export function ManualSessionModal({
       questionsTotal: questionsTotal ? Number(questionsTotal) : null,
       questionsCorrect: questionsCorrect ? Number(questionsCorrect) : null,
       createReview: Boolean(topicId) && activity !== "review" && createReview,
-    }), () => setSaved(true));
+    }), () => {
+      setSaved(true);
+      onSaved?.();
+    });
   }
 
   return (

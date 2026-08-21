@@ -37,7 +37,7 @@ npm run db:reset
 npm run db:test
 ```
 
-O teste pgTAP cobre 66 cenários de RLS, isolamento entre usuários, ciclo de vida dos planos e conteúdos, planejamento semanal ponderado ou em ciclo, geração apenas em dias disponíveis, rotação de tópicos, sincronização agenda–revisões, prevenção de sessões duplicadas e RPCs transacionais.
+O teste pgTAP cobre 89 cenários de RLS, isolamento entre usuários, ciclo de vida dos planos e conteúdos, planejamento semanal ponderado ou em ciclo, geração apenas em dias disponíveis, rotação de tópicos, cronômetro segmentado, histórico paginado, sincronização agenda–revisões, prevenção de sessões duplicadas e RPCs transacionais.
 
 ## Criar o primeiro acesso
 
@@ -49,10 +49,16 @@ No Supabase Dashboard, abra **Authentication → Users → Invite user** e envie
 - matérias e tópicos com pesos, cores, status, ordenação, arquivamento reversível e histórico preservado;
 - disponibilidade semanal, ciclo de revisão e geração determinística em modo ponderado ou ciclo sequencial;
 - blocos manuais editáveis, protegidos do replanejamento ou descartados explicitamente;
-- cronômetro recuperável e descartável, além de registro manual com páginas, questões e observações;
+- cronômetro único por conta, recuperável entre páginas/dispositivos, com pausas calculadas por segmentos e conclusão detalhada;
 - revisão com classificação de lembrança, duração, reagendamento e descarte;
-- histórico editável, estatísticas por períodos reais e exportação autenticada JSON/CSV;
-- configurações de nome, fuso e início da semana.
+- histórico editável com filtros entre planos e paginação por cursor, estatísticas por períodos reais e exportação autenticada JSON/CSV;
+- configurações de nome, fuso e início da semana, além de exclusão autenticada da própria conta e dos dados.
+
+A exclusão de conta usa a Edge Function versionada em `supabase/functions/delete-account`. Ela já está publicada no projeto informado. Ao configurar outro projeto, publique-a com verificação JWT habilitada:
+
+```bash
+npx supabase functions deploy delete-account --project-ref seu-project-ref
+```
 
 ## Deploy na Vercel
 

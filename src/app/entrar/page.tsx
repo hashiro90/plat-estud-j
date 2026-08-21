@@ -6,7 +6,7 @@ import { LoginForm } from "@/components/login-form";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; conta?: string }>;
 }) {
   const parameters = await searchParams;
   const next = parameters.next?.startsWith("/") && !parameters.next.startsWith("//")
@@ -35,6 +35,7 @@ export default async function LoginPage({
           <small>ACESSO PRIVADO</small>
           <h2>Bem-vindo ao Atlas.</h2>
           <p>Entre com a conta convidada. Seu plano e seu histórico ficam protegidos no Supabase.</p>
+          {parameters.conta === "excluida" && <p className="auth-message success">Sua conta e seus dados foram excluídos.</p>}
           <LoginForm next={next} />
           <div className="login-divider"><span /> acesso por convite <span /></div>
           <p className="login-footnote">Não há cadastro público, pagamentos ou planos comerciais.</p>

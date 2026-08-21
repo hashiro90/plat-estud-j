@@ -63,6 +63,7 @@ export interface ReviewItem {
 export interface StudySession {
   id: string;
   planId: string;
+  planName?: string;
   subjectId: string;
   topicId: string | null;
   date: string;
@@ -78,6 +79,35 @@ export interface StudySession {
   questionsCorrect?: number;
   color: string;
   softColor: string;
+}
+
+export interface HistoryFilters {
+  days: 7 | 30 | 90;
+  planId: string | null;
+  subjectId: string | null;
+  activity: ActivityType | null;
+  search: string;
+}
+
+export interface HistoryCursor {
+  startedAt: string;
+  id: string;
+}
+
+export interface HistoryPageData {
+  sessions: StudySession[];
+  nextCursor: HistoryCursor | null;
+}
+
+export interface HistorySubjectOption {
+  id: string;
+  planId: string;
+  name: string;
+}
+
+export interface HistoryCatalog {
+  plans: StudyPlanSummary[];
+  subjects: HistorySubjectOption[];
 }
 
 export interface SubjectPlan {
@@ -119,10 +149,19 @@ export interface WeekMetric {
 }
 
 export interface TimerState {
+  sessionId: string | null;
   taskId: string | null;
   status: TimerStatus;
   accumulatedSeconds: number;
   startedAt: number | null;
+}
+
+export interface TimerCompletionDetails {
+  notes: string;
+  pagesRead: number | null;
+  questionsTotal: number | null;
+  questionsCorrect: number | null;
+  createReview: boolean;
 }
 
 export interface PlanningAllocation {

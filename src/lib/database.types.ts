@@ -684,6 +684,17 @@ export type Database = {
     Functions: {
       archive_plan_subject: { Args: { p_subject_id: number }; Returns: number }
       archive_study_plan: { Args: { p_plan_id: number }; Returns: number }
+      complete_active_timer_v2: {
+        Args: {
+          p_create_review?: boolean
+          p_notes?: string
+          p_pages_read?: number
+          p_questions_correct?: number
+          p_questions_total?: number
+          p_session_id: number
+        }
+        Returns: number
+      }
       complete_review_occurrence: {
         Args: { p_rating?: string; p_review_id: number }
         Returns: number
@@ -708,9 +719,41 @@ export type Database = {
         }
         Returns: number
       }
+      discard_task_timer: { Args: { p_session_id: number }; Returns: number }
       generate_study_week: {
         Args: { p_plan_id?: number; p_week_start?: string }
         Returns: number
+      }
+      list_study_history: {
+        Args: {
+          p_activity_type?: string
+          p_cursor_id?: number
+          p_cursor_started_at?: string
+          p_days?: number
+          p_limit?: number
+          p_plan_id?: number
+          p_search?: string
+          p_subject_id?: number
+        }
+        Returns: {
+          activity_type: string
+          duration_seconds: number
+          notes: string | null
+          pages_read: number | null
+          plan_id: number
+          plan_name: string
+          questions_correct: number | null
+          questions_total: number | null
+          session_id: number
+          session_source: string
+          started_at: string
+          subject_color: string
+          subject_id: number
+          subject_name: string
+          subject_soft_color: string
+          topic_id: number | null
+          topic_name: string
+        }[]
       }
       record_manual_session: {
         Args: {
@@ -732,7 +775,21 @@ export type Database = {
         Args: { p_duration_seconds: number; p_task_id: number }
         Returns: number
       }
+      record_task_session_v2: {
+        Args: {
+          p_create_review?: boolean
+          p_duration_seconds: number
+          p_notes?: string
+          p_pages_read?: number
+          p_questions_correct?: number
+          p_questions_total?: number
+          p_task_id: number
+        }
+        Returns: number
+      }
+      pause_task_timer: { Args: { p_session_id: number }; Returns: number }
       reorganize_study_week: { Args: never; Returns: number }
+      resume_task_timer: { Args: { p_session_id: number }; Returns: number }
       reschedule_review_occurrence: {
         Args: { p_due_at: string; p_review_id: number }
         Returns: number
@@ -746,6 +803,7 @@ export type Database = {
         Returns: number
       }
       skip_review_occurrence: { Args: { p_review_id: number }; Returns: number }
+      start_task_timer: { Args: { p_task_id: number }; Returns: number }
     }
     Enums: {
       [_ in never]: never
